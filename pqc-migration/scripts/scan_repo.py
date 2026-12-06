@@ -31,6 +31,7 @@ SKIP_FILES = {
     "go.sum", "Cargo.lock", "composer.lock", "Gemfile.lock",
 }
 MAX_BYTES = 1_000_000
+MAX_LINE_LEN = 2000
 SEV_ORDER = {"HIGH": 0, "MEDIUM": 1, "LOW": 2, "INFO": 3}
 
 MANIFESTS = ["package.json", "requirements*.txt", "pyproject.toml", "go.mod", "pom.xml",
@@ -92,7 +93,7 @@ RULES = [
 
     # ---- Libraries ----
     ("crypto-libs", "library", "INFO",
-     r"(?i)(?<![\w.-])[\"']?[\w./-]*(?:crypto|jwt|jose|jwk|pgp|gpg|ssl|tls|\brsa|ecdsa|x509)[\w./-]*[\"']?\s*(?:[:=<>~^\"']|\sv\d)",
+     r"(?i)(?<![\w.-])[\"']?[\w./-]{0,64}(?:crypto|jwt|jose|jwk|pgp|gpg|ssl|tls|\brsa|ecdsa|x509)[\w./-]{0,64}[\"']?\s*(?:[:=<>~^\"']|\sv\d)",
      "Crypto library dependency. Check whether the pinned version has ML-KEM/ML-DSA support.", MANIFESTS),
 
     # ---- PQC already present (good news) ----
@@ -219,13 +220,15 @@ def classify_path(rel: str) -> str:
 def iter_files(root, excludes, self_dir, pqcignore_rules=None, pqcignore_hits=None):
     gi_patterns = load_gitignore(root)
     pqcignore_rules = pqcignore_rules or []
+    root_real = os.path.realpath(root)
     for dirpath, dirnames, filenames in os.walk(root):
         rel_dir = os.path.relpath(dirpath, root).replace("\\", "/")
         if rel_dir == ".":
             rel_dir = ""
         kept_dirs = []
         for d in dirnames:
-            if d in SKIP_DIRS or os.path.abspath(os.path.join(dirpath, d)) == self_dir:
+            d_path = os.path.join(dirpath, d)
+            if d in SKIP_DIRS or os.path.islink(d_path) or os.path.abspath(d_path) == self_dir:
                 continue
             d_rel = f"{rel_dir}/{d}" if rel_dir else d
             if is_gitignored(d_rel, d, True, gi_patterns):
@@ -237,6 +240,13 @@ def iter_files(root, excludes, self_dir, pqcignore_rules=None, pqcignore_hits=No
             if fn in SKIP_FILES:
                 continue
             path = os.path.join(dirpath, fn)
+            if os.path.islink(path):
+                continue
+            try:
+                if os.path.commonpath([root_real, os.path.realpath(path)]) != root_real:
+                    continue
+            except ValueError:
+                continue
             rel = os.path.relpath(path, root)
             rel_posix = rel.replace("\\", "/")
             if is_gitignored(rel_posix, fn, False, gi_patterns):
@@ -274,7 +284,7 @@ def scan(root, excludes, pqcignore_rules=None, pqcignore_hits=None):
         files_scanned += 1
         path_type = classify_path(rel)
         for lineno, line in enumerate(text.splitlines(), 1):
-            if len(line) > 2000:
+            if len(line) > MAX_LINE_LEN:
                 continue
             line_is_pq = bool(PQ_LINE.search(line))
             line_code = INLINE_COMMENT.sub("", line)
