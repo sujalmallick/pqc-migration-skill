@@ -97,10 +97,15 @@ def install_for_agent(agent, dest_root, use_global, dry_run, force):
             copy_file(os.path.join(SKILL_ROOT, sub), os.path.join(target_dir, sub), dry_run, force)
         for folder in ("references", "scripts"):
             src_sub = os.path.join(SKILL_ROOT, folder)
-            for fn in sorted(os.listdir(src_sub)):
-                sf = os.path.join(src_sub, fn)
-                if os.path.isfile(sf) and not fn.endswith(".pyc"):
-                    copy_file(sf, os.path.join(target_dir, folder, fn), dry_run, force)
+            for dirpath, dirnames, filenames in os.walk(src_sub):
+                dirnames[:] = sorted(d for d in dirnames if d != "__pycache__")
+                rel_sub = os.path.relpath(dirpath, src_sub)
+                for fn in sorted(filenames):
+                    if fn.endswith(".pyc"):
+                        continue
+                    sf = os.path.join(dirpath, fn)
+                    dst = os.path.join(target_dir, folder, fn) if rel_sub == "." else os.path.join(target_dir, folder, rel_sub, fn)
+                    copy_file(sf, dst, dry_run, force)
         return 0
 
     src_dir = spec["src"]

@@ -252,6 +252,16 @@ def main():
         dry_ok = res.returncode == 0 and all(d in res.stdout for d in expected_dirs)
         check("install_commands.py --dry-run works for all 10 agents", dry_ok, res.stdout + res.stderr)
 
+        codex_res = subprocess.run(
+            [sys.executable, inst_script, "--agent", "codex", "--dest", tmpdest, "--dry-run"],
+            capture_output=True, text=True,
+        )
+        codex_lang_ok = (
+            codex_res.returncode == 0
+            and "references/lang/go.md" in codex_res.stdout.replace("\\", "/")
+        )
+        check("install_commands.py --agent codex --dry-run includes references/lang/go.md", codex_lang_ok, codex_res.stdout)
+
         g_res = subprocess.run(
             [sys.executable, inst_script, "--agent", "gemini", "--dest", tmpdest],
             capture_output=True, text=True,
