@@ -105,6 +105,7 @@ PQ_LINE = re.compile(r"ML-?KEM|MLKEM|Kyber", re.IGNORECASE)
 TLS13_LINE = re.compile(r"TLSv?1[._]3|TLS13|\b1\.3\b|tls1\.3", re.IGNORECASE)
 PQ_SUPPRESS = {"kex-ecdh", "tls-groups", "ecc-keygen"}
 COMMENT_LINE = re.compile(r"^\s*(?:#|//|/\*|\*|<!--|;)")
+INLINE_COMMENT = re.compile(r"(?:^|\s)(?:#|//).*$")
 DOC_EXTS = (".md", ".rst", ".txt", ".1", ".ronn", ".html", ".adoc")
 
 COMPILED = [(i, c, s, re.compile(p, re.IGNORECASE if i in {"tls-protocols", "old-runtime"} else 0), n, g)
@@ -276,7 +277,8 @@ def scan(root, excludes, pqcignore_rules=None, pqcignore_hits=None):
             if len(line) > 2000:
                 continue
             line_is_pq = bool(PQ_LINE.search(line))
-            line_has_tls13 = bool(TLS13_LINE.search(line))
+            line_code = INLINE_COMMENT.sub("", line)
+            line_has_tls13 = bool(TLS13_LINE.search(line_code))
             is_comment = bool(COMMENT_LINE.match(line))
             for rid, cat, sev, rx, note, globs in COMPILED:
                 if globs and not any(fnmatch.fnmatch(fn, g) for g in globs):
