@@ -30,7 +30,7 @@ Instances, threats, or promotion of the following behaviors are violations of th
 
 ## Reporting an Issue
 
-If you experience or witness unacceptable behavior, or have any other concerns, please report it promptly to the project maintainer at **[sujalmallick123@gmail.com](mailto:sujalmallick123@gmail.com)**.
+If you experience or witness unacceptable behavior, or have any other concerns, please report it promptly through GitHub private reporting (**Security → Advisories → Report a vulnerability**) on this repository so it can be handled confidentially.
 
 All reports will be reviewed seriously, investigated thoroughly, and handled with safety, fairness, and confidentiality in mind.
 

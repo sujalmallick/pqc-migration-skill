@@ -6,3 +6,11 @@ __pycache__/
 .DS_Store
 Thumbs.db
 docs/
+.venv/
+venv/
+*.log
+tmp/
+scratch/
+.vscode/
+.idea/
+*.skill

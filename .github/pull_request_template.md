@@ -11,3 +11,4 @@
 - [ ] No "quantum-safe" wording unless both key exchange and signatures are PQ
 - [ ] Benchmark claims include `n`, raw counts (`found/total`) and runs marked `"not run"`
 - [ ] No real keys or secrets in fixtures
+- [ ] Docs updated (README, RELEASE_NOTES, or references) if behavior or CLI flags changed

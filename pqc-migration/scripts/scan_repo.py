@@ -147,6 +147,52 @@ def is_gitignored(rel_posix: str, name: str, is_dir: bool, patterns) -> bool:
     return False
 
 
+def load_pqcignore(root: str, ignore_file=None):
+    """Load .pqcignore rules requiring '<pattern> # <reason>' on every rule line."""
+    is_repo_local = ignore_file is None
+    path = ignore_file if ignore_file else os.path.join(root, ".pqcignore")
+    if not os.path.isfile(path):
+        if ignore_file:
+            return [], [f"ignore file not found: {path}"], False
+        return [], [], False
+    rules = []
+    errors = []
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            for lineno, raw in enumerate(f, 1):
+                line = raw.strip()
+                if not line or line.startswith("#"):
+                    continue
+                if "#" not in line:
+                    errors.append(f"{path}:{lineno}: missing required '# <reason>'")
+                    continue
+                pat_part, reason_part = line.split("#", 1)
+                pat = pat_part.strip().lstrip("/")
+                reason = reason_part.strip()
+                if not pat:
+                    errors.append(f"{path}:{lineno}: empty pattern before '#'")
+                    continue
+                if not reason:
+                    errors.append(f"{path}:{lineno}: empty reason after '#' (reason is required)")
+                    continue
+                rules.append((pat, reason))
+    except OSError as exc:
+        errors.append(f"{path}: {exc}")
+    return rules, errors, is_repo_local
+
+
+def match_pqcignore(rel_posix: str, name: str, rules):
+    """Return matching (pattern, reason) from .pqcignore rules, or None."""
+    for pat, reason in rules:
+        clean = pat.rstrip("/")
+        if pat.endswith("/"):
+            if rel_posix == clean or rel_posix.startswith(clean + "/"):
+                return pat, reason
+        elif fnmatch.fnmatch(name, pat) or fnmatch.fnmatch(rel_posix, pat):
+            return pat, reason
+    return None
+
+
 def classify_path(rel: str) -> str:
     """Classify relative path into vendored, tests, docs, infra, or src."""
     p = rel.replace("\\", "/").lower()
@@ -169,8 +215,9 @@ def classify_path(rel: str) -> str:
     return "src"
 
 
-def iter_files(root, excludes, self_dir):
+def iter_files(root, excludes, self_dir, pqcignore_rules=None, pqcignore_hits=None):
     gi_patterns = load_gitignore(root)
+    pqcignore_rules = pqcignore_rules or []
     for dirpath, dirnames, filenames in os.walk(root):
         rel_dir = os.path.relpath(dirpath, root).replace("\\", "/")
         if rel_dir == ".":
@@ -193,6 +240,11 @@ def iter_files(root, excludes, self_dir):
             rel_posix = rel.replace("\\", "/")
             if is_gitignored(rel_posix, fn, False, gi_patterns):
                 continue
+            matched = match_pqcignore(rel_posix, fn, pqcignore_rules)
+            if matched is not None:
+                if pqcignore_hits is not None:
+                    pqcignore_hits.append((rel_posix, matched[0], matched[1]))
+                continue
             if any(fnmatch.fnmatch(rel, g) or fnmatch.fnmatch(fn, g) for g in excludes):
                 continue
             try:
@@ -203,12 +255,12 @@ def iter_files(root, excludes, self_dir):
             yield path, rel, fn
 
 
-def scan(root, excludes):
+def scan(root, excludes, pqcignore_rules=None, pqcignore_hits=None):
     self_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     # Dedupe by (rule, file): keep first hit and track occurrence count
     deduped = {}
     files_scanned = 0
-    for path, rel, fn in iter_files(root, excludes, self_dir):
+    for path, rel, fn in iter_files(root, excludes, self_dir, pqcignore_rules, pqcignore_hits):
         try:
             with open(path, "rb") as f:
                 head = f.read(2048)
@@ -284,7 +336,14 @@ def scan(root, excludes):
     return list(deduped.values()), files_scanned
 
 
-def render_summary(findings, files_scanned):
+def summarize_pqcignore(pqcignore_hits):
+    grouped = defaultdict(list)
+    for rel_posix, pat, reason in pqcignore_hits or []:
+        grouped[(pat, reason)].append(rel_posix)
+    return [{"pattern": pat, "reason": reason, "files": sorted(files)} for (pat, reason), files in sorted(grouped.items())]
+
+
+def render_summary(findings, files_scanned, pqcignore_hits=None, is_repo_local=False):
     """Compact summary grouped by rule and path type (<= 60 lines)."""
     actionable = [f for f in findings if f["confidence"] != "low" and f["severity"] != "INFO"]
     info_high = [f for f in findings if f["confidence"] != "low" and f["severity"] == "INFO"]
@@ -331,11 +390,21 @@ def render_summary(findings, files_scanned):
         sp_str = ", ".join(f"{k}:{v}" for k, v in sorted(skip_paths.items()))
         out += ["", f"Downweighted (low confidence — {sp_str}): {len(skipped)} hit(s). Use `--full` or `--json` for details."]
 
+    ignored = summarize_pqcignore(pqcignore_hits)
+    if ignored:
+        total_suppressed = sum(len(g["files"]) for g in ignored)
+        desc = "; ".join(f"`{g['pattern']}` ({len(g['files'])} file(s): {g['reason']})" for g in ignored[:5])
+        extra = f" (+{len(ignored) - 5} more)" if len(ignored) > 5 else ""
+        src_note = " [repo-local ignore file applied]" if is_repo_local else ""
+        out += ["", f"{total_suppressed} file(s) suppressed by .pqcignore (reasons listed){src_note}: {desc}{extra}"]
+    elif is_repo_local:
+        out += ["", "0 file(s) suppressed by .pqcignore [repo-local ignore file applied]."]
+
     out += ["", "_Heuristic scan: review each hit in context before acting._"]
     return "\n".join(out)
 
 
-def render_markdown(findings, files_scanned, max_per_rule):
+def render_markdown(findings, files_scanned, max_per_rule, pqcignore_hits=None, is_repo_local=False):
     by_rule = defaultdict(list)
     for f in findings:
         by_rule[f["rule"]].append(f)
@@ -366,6 +435,14 @@ def render_markdown(findings, files_scanned, max_per_rule):
         if len(items) > max_per_rule:
             out.append(f"- ... and {len(items) - max_per_rule} more (use --json for all)")
         out.append("")
+    ignored = summarize_pqcignore(pqcignore_hits)
+    if ignored or is_repo_local:
+        total_suppressed = sum(len(g["files"]) for g in ignored)
+        src_note = " (repo-local ignore file applied)" if is_repo_local else ""
+        out.append(f"## Suppressed by .pqcignore{src_note}: {total_suppressed} file(s)")
+        for g in ignored:
+            out.append(f"- `{g['pattern']}` ({len(g['files'])} file(s)): {g['reason']}")
+        out.append("")
     out.append("_Heuristic scan: review each hit in context before acting._")
     return "\n".join(out)
 
@@ -382,6 +459,7 @@ def main():
     ap.add_argument("--full", action="store_true", help="show full per-rule file list in markdown")
     ap.add_argument("--max-per-rule", type=int, default=8, help="hits shown per rule in --full markdown")
     ap.add_argument("--exclude", action="append", default=[], help="glob to skip (repeatable)")
+    ap.add_argument("--ignore-file", help="path to .pqcignore file (default: <repo>/.pqcignore)")
     ap.add_argument("--fail-on", choices=["HIGH", "MEDIUM", "LOW"],
                     help="exit 1 if any finding at or above this severity (for CI)")
     args = ap.parse_args()
@@ -391,15 +469,28 @@ def main():
         print(f"error: {root} is not a directory", file=sys.stderr)
         return 2
 
-    findings, n = scan(root, args.exclude)
+    pqcignore_rules, pqcignore_errors, is_repo_local = load_pqcignore(root, args.ignore_file)
+    if pqcignore_errors:
+        for err in pqcignore_errors:
+            print(f"error: .pqcignore: {err}", file=sys.stderr)
+        return 2
+
+    pqcignore_hits = []
+    findings, n = scan(root, args.exclude, pqcignore_rules, pqcignore_hits)
     findings.sort(key=lambda f: (SEV_ORDER[f["severity"]], f["rule"], f["file"], f["line"]))
 
     if args.json:
-        print(json.dumps({"files_scanned": n, "findings": findings}, indent=2))
+        payload = {"files_scanned": n, "findings": findings}
+        if is_repo_local:
+            payload["pqcignore_source"] = "repo-local ignore file applied"
+        ignored = summarize_pqcignore(pqcignore_hits)
+        if ignored:
+            payload["pqcignore_applied"] = ignored
+        print(json.dumps(payload, indent=2))
     elif args.full:
-        print(render_markdown(findings, n, args.max_per_rule))
+        print(render_markdown(findings, n, args.max_per_rule, pqcignore_hits, is_repo_local))
     else:
-        print(render_summary(findings, n))
+        print(render_summary(findings, n, pqcignore_hits, is_repo_local))
 
     if args.fail_on:
         limit = SEV_ORDER[args.fail_on]

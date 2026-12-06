@@ -67,7 +67,9 @@ Commands:
 python pqc-migration/scripts/selftest.py
 
 # Scan a repository (compact summary by default; --full or --json for all hits)
+# In CI / untrusted PRs, pass --ignore-file <trusted_path> instead of relying on repo-local .pqcignore
 python pqc-migration/scripts/scan_repo.py /path/to/repo
+python pqc-migration/scripts/scan_repo.py /path/to/repo --ignore-file /trusted/ci.pqcignore
 python pqc-migration/scripts/scan_repo.py /path/to/repo --full
 python pqc-migration/scripts/scan_repo.py /path/to/repo --json
 
@@ -98,17 +100,45 @@ Slash commands and agent configurations are **docs-verified, not live-tested** i
 
 ## Benchmark Summary
 
-### 1. Recall on Multi-Surface Repos (`pomerium` @ `f0dd3f22`, `traefik-helm` @ `49257540`; `n=2`, blind)
+### 1. Recall on Multi-Surface Repos (`pomerium` @ `f0dd3f22`, `traefik-helm` @ `49257540`)
+
+**Stage 2 comparison (`n=3` per repo, blind, 2 evaluators, same `inherit` model):**
+
+| Condition | In-Scope Recall (E1 / E2) | All-GT Recall (E1 / E2) | False Alarms | Strict Act (0–4) | Input Tokens (Avg) | Output Tokens (Avg) | Wall Time (Avg) | Lines |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| **C** (rules only, reused) | **81.8%** (`27/33`) / **81.8%** (`27/33`) | **87.5%** (`42/48`) / **87.5%** (`42/48`) | 0 | 3.83 | 108.3k | 15.2k | 131.7s | 93.3 |
+| **V1new-file** (`pqc-report-full.md`) | **78.8–81.8%** (`26–27/33`) | **83.3–87.5%** (`40–42/48`) | 0 | 4.00 | 103.3k | 15.8k | 158.8s | 134.5 |
+| **V1new-chat** (default summary) | **75.8%** (`25/33`) / **75.8%** (`25/33`) | **79.2%** (`38/48`) / **83.3%** (`40/48`) | 0 | 4.00 | 103.3k | 15.8k | 158.8s | 26.7 |
+| **E** (`DrCintas/quantum-safe` @ `05c8019`, MIT) | **72.7%** (`24/33`) / **72.7%** (`24/33`) | **79.2%** (`38/48`) / **79.2%** (`38/48`) | 0 | 2.50 | 119.9k | 16.3k | 139.7s | 49.0 |
+
+- **5-point stability rule (`V1new-chat` vs `C`, `n=3`):** `V1new-chat` (the default summary users see in chat) scores `25/33` (`75.8%`, both Eval 1 and Eval 2) vs `C` `27/33` (`81.8%`, both evaluators) = **`-6.0` percentage points** in-scope (`-8.3` pts Eval 1 / `-4.2` pts Eval 2 on All-GT: `38/48` and `40/48` vs `42/48`). Because `V1new-chat` exceeds the 5-point threshold, `pqc-migration` **remains beta**. `V1new-file` (`pqc-report-full.md`) spans `26–27/33` in-scope (`26/33` Eval 1, `27/33` Eval 2) and `40–42/48` All-GT (`40/48` Eval 1, `42/48` Eval 2).
+- **Stage 2 caveats:**
+  - GT #3 (witness cosigning keys) on `traefik-helm` was missed in all 3 `V1new` runs despite the 9-category checklist.
+  - `C`, `V1new`, and `E` runs were **not interleaved in time** (`C` was reused from earlier runs).
+  - `E`'s short inventory format may lower its recall.
+  - Actionability is `4.00` for all `V1new` runs under a strict rubric that rewards the report structure (`DO NOW` / `PLAN LATER` / `KEEP FLEXIBLE` + runnable verification commands).
+- **Scanner-only comparison (9 pinned repos, `45` GT items = `39` in-scope + `6` borderline):**
+  - Method: `pqc_scan.py` from `DrCintas/quantum-safe` @ `05c8019` (MIT License) vs `pqc-migration/scripts/scan_repo.py` run on the same 9 pinned repos (`node-express-boilerplate`, `django-oauth-toolkit`, `age`, `go-jose`, `terraform-aws-cloudfront-s3-cdn`, `authelia`, `nginx-k8s-ingress`, `pomerium`, `traefik-helm`) against pre-written ground truth; no code or text was copied from `DrCintas/quantum-safe`.
+  - Result: ours `26/45` (`23/39` in-scope) vs theirs `28/45` default (`23/39` in-scope; `29/45` with `--include-tests` from `*_test.go` hits); ours is far shorter (`9–18` lines vs `20–570` lines); ours `0/6` on `traefik-helm` vs theirs `2/6`.
+- **25-line cap ablation (`n=2` per repo, blind):**
 
 | Condition | All-GT Recall | In-Scope Recall | False Alarms | Input Tokens (Avg) | Output Tokens (Avg) | Active Time (Avg) | Report Lines |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| **C** (rules only, unconstrained) | **90.6%** (`29.0/32`) | **86.4%** (`19.0/22`) | 0 | 104.7k | 13.4k | 126.2s | 68.2 |
+| **C** (rules only, unconstrained) | 90.6% (`29.0/32`) | 86.4% (`19.0/22`) | 0 | 104.7k | 13.4k | 126.2s | 68.2 |
 | **C7** (rules only, ~25-line 7-block cap) | 79.7% (`25.5/32`) | 72.7% (`16.0/22`) | 2 | 78.3k | 7.7k | 97.5s | 23.8 |
-| **B_7c** (current skill, ~25-line cap) | 62.5% (`20.0/32`) | 50.0% (`11.0/22`) | 0 | 89.2k | 7.4k | 122.8s | 24.0 |
-| **V1** (grep-uncovered prompt, ~25-line cap) | 78.1% (`25.0/32`) | 68.2% (`15.0/22`) | 0 | 81.5k | 9.0k | 136.8s | 25.2 |
+| **B_7c** (prior skill, ~25-line cap) | 62.5% (`20.0/32`) | 50.0% (`11.0/22`) | 0 | 89.2k | 7.4k | 122.8s | 24.0 |
+| **V1** (grep-uncovered, ~25-line cap) | 78.1% (`25.0/32`) | 68.2% (`15.0/22`) | 0 | 81.5k | 9.0k | 136.8s | 25.2 |
 | **V1 + expand FINDINGS** (2-turn) | 75.0% (`24.0/32`) | 63.6% (`14.0/22`) | 1 | 156.5k | 11.2k | 152.5s | 66.5 |
 
-- **Cap & recall note:** The ~25-line 7-block cap is **a cause** of the recall drop (`C` `86.4%` -> `C7` `72.7%`, `n=2`, `2` repos, `22` in-scope items, where `1` item = `4.5` percentage points), alongside regex scanner gaps on non-standard TLS/PKI/CI constructs (`B_7c` `50.0%`). On a separate `n=2` blind check (`authelia` @ `e20bff18`, `nginxinc/kubernetes-ingress` @ `fbae6103`), `B_7c` likewise trailed `C` (`57.1%` vs `96.4%` in-scope; `61.1%` vs `94.4%` All-GT).
+- The ~25-line 7-block cap is **a cause** of the recall drop (`C` `86.4%` -> `C7` `72.7%`, `n=2`, `2` repos, `22` in-scope items, `1` item = `4.5` percentage points). On a separate `n=2` blind check (`authelia` @ `e20bff18`, `nginxinc/kubernetes-ingress` @ `fbae6103`), prior `B_7c` trailed `C` (`57.1%` vs `96.4%` in-scope; `61.1%` vs `94.4%` All-GT).
+- **Packaging & trigger checks:**
+  - Claude.ai package `pqc-migration-claude-ai.skill` (`12` files, SHA-256 `ba19944009b2884c68281cb70faee31fc78e03d2c0b9b69a7cdf088eac5c17e6`) is **unverified until the owner uploads it**; no external skill validator was run. Claude Code / CLI package `pqc-migration.skill` (`42` files, SHA-256 `b122c8207734aee8b507521038e5133910882fd5dc167ed5740caa25b845061e`).
+  - **Stage 3b per-language references:** `n=2`, 2 repos (`pomerium`, `traefik-helm`; Go/Helm only), no recall drop, tokens `+0.7%`, gain within noise (`16/22` to `18/22`, strict actionability agreement `10/16`); Python/Node/Java/.NET/Rust files unbenchmarked (lang-file match is inferred from file timestamps for six files, and `other.md` changed after the benchmark — nginx/Envoy line only; not hash-verified before the run).
+  - **Tuning vs fresh-repo status:** `pomerium` and `traefik-helm` are now **tuning repos**; fresh-repo validation (**Stage 4**) has **not been run**.
+  - Claude.ai `manual-plus-auto-trigger` description explicitly excludes symmetric crypto (`AES`, `SHA-256`, `bcrypt`) and general coding questions (**design intent, not measured** — must be hand-tested after upload to Claude.ai):
+    - **Should trigger (5, design intent):** (1) `"Audit this repo for post-quantum readiness."` (2) `"Are our RSA and ECDSA JWTs vulnerable to quantum computers?"` (3) `"Check if https://example.com supports X25519MLKEM768."` (4) `"Help me plan our migration off ECDH and RSA-OAEP for harvest-now-decrypt-later."` (5) `"Review our nginx TLS and SSH keys for PQC migration."`
+    - **Should NOT trigger (5, design intent):** (1) `"Hash user passwords with bcrypt or argon2 in Node."` (2) `"Encrypt this database column with AES-256-GCM."` (3) `"Compute a SHA-256 checksum for this file in Python."` (4) `"Fix this TypeScript React hydration error."` (5) `"Explain how HMAC-SHA256 webhook verification works."`
+- **Evidence caveats:** Inter-evaluator agreement (`20/24` exact recall and `24/24` within ±1 in Stage 2; `32/36` actionability on the 36-run re-score) is **weak evidence** because both evaluators used the same rubric on small samples. In an earlier `B_7c` blind run, `[tool]` path redaction caused `VERIFY` deductions (`2.67` redacted vs `3.17` unredacted).
 
 ### 2. Actionability & Token Cost (`node-express-boilerplate`, `django-oauth-toolkit`, `FiloSottile/age`; `n=2`, blind)
 

@@ -295,6 +295,98 @@ def main():
     report_ok = (positions == sorted(positions) and len(do_now_items) <= 5 and pipe_ok and len(rep_lines) <= 40)
     check("7-block fixture report has blocks in order, <=5 DO NOW (pipe format), <=40 lines", report_ok)
 
+    # ---- Stage 1: coverage checklist, pqc-report-full.md, and Claude.ai frontmatter keys ----
+    skill_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    skill_text = open(os.path.join(skill_root, "SKILL.md"), encoding="utf-8").read()
+    required_cats = [
+        "TLS termination", "app JWT/signing", "encryption/key wrapping", "SSH/PGP",
+        "certificates", "CI/release signing", "Helm and Kubernetes values", "cert-manager", "third-party",
+    ]
+    check("SKILL.md contains all 9 coverage checklist categories", all(c in skill_text for c in required_cats))
+    has_report_file = ("pqc-report-full.md" in skill_text and "findings in pqc-report-full.md" in skill_text)
+    check("SKILL.md specifies pqc-report-full.md and summary line", has_report_file)
+
+    claude_ai_pkg = os.path.join(os.path.dirname(skill_root), "pqc-migration-claude-ai.skill")
+    allowed_ai_keys = {"name", "description", "license", "allowed-tools", "metadata", "compatibility"}
+    if os.path.isfile(claude_ai_pkg):
+        import re, zipfile
+        with zipfile.ZipFile(claude_ai_pkg) as zf:
+            names = set(zf.namelist())
+            ai_skill = zf.read("pqc-migration/SKILL.md").decode("utf-8")
+        fm_lines = ai_skill.split("---\n", 2)[1].splitlines()
+        fm_keys = {ln.split(":", 1)[0].strip() for ln in fm_lines if ":" in ln and not ln.startswith(" ")}
+        check("Claude.ai package frontmatter uses only allowed keys", fm_keys <= allowed_ai_keys and "name" in fm_keys, str(fm_keys))
+        refs = re.findall(r"(?:scripts|references)/[A-Za-z0-9_./-]+", ai_skill)
+        missing_refs = [r for r in refs if f"pqc-migration/{r}" not in names]
+        no_agent_dirs = not any(n.startswith(("pqc-migration/commands/", "pqc-migration/agents/")) for n in names)
+        check("Claude.ai package has no dangling references or other-agent dirs", not missing_refs and no_agent_dirs, f"missing={missing_refs}")
+    else:
+        print("SKIP Claude.ai package frontmatter check (pqc-migration-claude-ai.skill not built yet)")
+
+    # ---- Stage 3a: .pqcignore with required reasons ----
+    import json
+    scan_script = os.path.join(skill_root, "scripts", "scan_repo.py")
+    with tempfile.TemporaryDirectory() as ig_dir:
+        with open(os.path.join(ig_dir, "keep.py"), "w", encoding="utf-8") as f:
+            f.write("from cryptography.hazmat.primitives.asymmetric import rsa\nrsa.generate_private_key(public_exponent=65537, key_size=2048)\n")
+        with open(os.path.join(ig_dir, "suppressed.py"), "w", encoding="utf-8") as f:
+            f.write("from cryptography.hazmat.primitives.asymmetric import rsa\nrsa.generate_private_key(public_exponent=65537, key_size=2048)\n")
+        ig_path = os.path.join(ig_dir, ".pqcignore")
+
+        # 1. Valid .pqcignore with reason (default summary + --json + scope check)
+        with open(os.path.join(ig_dir, "keep_test_helper.go"), "w", encoding="utf-8") as f:
+            f.write("package p\nimport \"crypto/rsa\"\nfunc g() { rsa.GenerateKey(nil, 2048) }\n")
+        with open(os.path.join(ig_dir, "unit_test.go"), "w", encoding="utf-8") as f:
+            f.write("package p\nimport \"crypto/rsa\"\nfunc TestG() { rsa.GenerateKey(nil, 2048) }\n")
+        with open(ig_path, "w", encoding="utf-8") as f:
+            f.write("# comment line\nsuppressed.py # decommissioned 2026-Q3\n*_test.go # unit tests\n")
+        p_ok = subprocess.run([sys.executable, scan_script, ig_dir, "--json"], capture_output=True, text=True)
+        d_ok = json.loads(p_ok.stdout) if p_ok.returncode == 0 else {}
+        files_found = {x["file"] for x in d_ok.get("findings", [])}
+        applied = d_ok.get("pqcignore_applied", [])
+        check(
+            ".pqcignore with reason suppresses only matching files and records reason",
+            p_ok.returncode == 0
+            and "keep.py" in files_found
+            and "keep_test_helper.go" in files_found
+            and "suppressed.py" not in files_found
+            and "unit_test.go" not in files_found
+            and d_ok.get("pqcignore_source") == "repo-local ignore file applied"
+            and any(a["pattern"] == "suppressed.py" and "decommissioned 2026-Q3" in a["reason"] for a in applied),
+            f"rc={p_ok.returncode} files={files_found} applied={applied}",
+        )
+        p_def = subprocess.run([sys.executable, scan_script, ig_dir], capture_output=True, text=True)
+        check(
+            "Default summary prints suppressed count, reasons, and repo-local note",
+            p_def.returncode == 0
+            and "2 file(s) suppressed by .pqcignore (reasons listed) [repo-local ignore file applied]" in p_def.stdout
+            and "decommissioned 2026-Q3" in p_def.stdout,
+            p_def.stdout,
+        )
+
+        # 2. Missing '# <reason>' must fail with rc=2
+        with open(ig_path, "w", encoding="utf-8") as f:
+            f.write("suppressed.py\n")
+        p_nohash = subprocess.run([sys.executable, scan_script, ig_dir, "--json"], capture_output=True, text=True)
+        check(".pqcignore without '# <reason>' fails (rc=2)", p_nohash.returncode == 2 and "missing required" in p_nohash.stderr, f"rc={p_nohash.returncode}")
+
+        # 3. Empty reason after '#' must fail with rc=2
+        with open(ig_path, "w", encoding="utf-8") as f:
+            f.write("suppressed.py #   \n")
+        p_empty = subprocess.run([sys.executable, scan_script, ig_dir, "--json"], capture_output=True, text=True)
+        check(".pqcignore with empty reason after '#' fails (rc=2)", p_empty.returncode == 2 and "empty reason" in p_empty.stderr, f"rc={p_empty.returncode}")
+
+    # ---- Stage 3b: per-language reference files ----
+    import re
+    expected_langs = ["go.md", "python.md", "node.md", "java.md", "dotnet.md", "rust.md", "other.md"]
+    lang_dir = os.path.join(skill_root, "references", "lang")
+    all_exist = all(os.path.isfile(os.path.join(lang_dir, lf)) for lf in expected_langs)
+    skill_text_3b = open(os.path.join(skill_root, "SKILL.md"), encoding="utf-8").read()
+    all_reffd = all(f"references/lang/{lf}" in skill_text_3b for lf in expected_langs)
+    lang_refs = re.findall(r"references/lang/[A-Za-z0-9_.-]+", skill_text_3b)
+    dangling_lang = [r for r in lang_refs if not os.path.isfile(os.path.join(skill_root, r))]
+    check("All 7 per-language reference files exist, are referenced in SKILL.md, with no dangling refs", all_exist and all_reffd and not dangling_lang, f"dangling={dangling_lang}")
+
     print()
     if failures:
         print(f"{len(failures)} check(s) FAILED: " + "; ".join(failures))
