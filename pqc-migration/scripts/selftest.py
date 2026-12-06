@@ -162,6 +162,15 @@ def main():
             pass
     check("TLS target parser: rejects bad ports/empty host", bad_targets_ok)
 
+    bad_host_chars_ok = True
+    for bad in ("-help", "https://-evil:443", "bad host:443", "bad\nhost:443"):
+        try:
+            check_tls.parse_target(bad)
+            bad_host_chars_ok = False
+        except ValueError:
+            pass
+    check("TLS target parser: rejects leading-dash, whitespace, and control chars in host", bad_host_chars_ok)
+
     # ---- Task 2: ERROR verdict when openssl is missing from PATH ----
     old_path = os.environ.get("PATH", "")
     try:
