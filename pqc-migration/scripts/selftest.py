@@ -137,6 +137,22 @@ def main():
               "SUPERSECRET" not in summary)
         check("node_modules skipped", not any("node_modules" in f["file"] for f in findings))
 
+    # ---- symlink outside scan root check ----
+    with tempfile.TemporaryDirectory() as outer_td:
+        outside_file = os.path.join(outer_td, "outside_secret.py")
+        with open(outside_file, "w", encoding="utf-8") as f:
+            f.write("from cryptography.hazmat.primitives.asymmetric import rsa\nrsa.generate_private_key(65537, 2048)\n")
+        scan_root = os.path.join(outer_td, "repo")
+        os.makedirs(scan_root)
+        link_path = os.path.join(scan_root, "linked.py")
+        try:
+            os.symlink(outside_file, link_path)
+            sym_findings, _ = scan_repo.scan(scan_root, [])
+            check("file symlink pointing outside root is skipped",
+                  not any(f["file"] == "linked.py" for f in sym_findings), str(sym_findings))
+        except (OSError, NotImplementedError) as exc:
+            print(f"SKIP symlink test (symlink creation unavailable: {exc})")
+
     # ---- crypto-libs ReDoS bound check ----
     import time as _time
     crypto_libs_rx = next(rx for rid, _, _, rx, _, _ in scan_repo.COMPILED if rid == "crypto-libs")
@@ -170,6 +186,15 @@ def main():
         except ValueError:
             pass
     check("TLS target parser: rejects bad ports/empty host", bad_targets_ok)
+
+    bad_host_chars_ok = True
+    for bad in ("-help", "https://-evil:443", "bad host:443", "bad\nhost:443"):
+        try:
+            check_tls.parse_target(bad)
+            bad_host_chars_ok = False
+        except ValueError:
+            pass
+    check("TLS target parser: rejects leading-dash, whitespace, and control chars in host", bad_host_chars_ok)
 
     # ---- Task 2: ERROR verdict when openssl is missing from PATH ----
     old_path = os.environ.get("PATH", "")
@@ -260,6 +285,16 @@ def main():
         expected_dirs = [".claude", ".codex", ".gemini", ".agent", ".cursor", ".github", ".windsurf", ".clinerules", ".roo", ".opencode"]
         dry_ok = res.returncode == 0 and all(d in res.stdout for d in expected_dirs)
         check("install_commands.py --dry-run works for all 10 agents", dry_ok, res.stdout + res.stderr)
+
+        codex_res = subprocess.run(
+            [sys.executable, inst_script, "--agent", "codex", "--dest", tmpdest, "--dry-run"],
+            capture_output=True, text=True,
+        )
+        codex_lang_ok = (
+            codex_res.returncode == 0
+            and "references/lang/go.md" in codex_res.stdout.replace("\\", "/")
+        )
+        check("install_commands.py --agent codex --dry-run includes references/lang/go.md", codex_lang_ok, codex_res.stdout)
 
         g_res = subprocess.run(
             [sys.executable, inst_script, "--agent", "gemini", "--dest", tmpdest],
