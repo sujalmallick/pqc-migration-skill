@@ -137,6 +137,14 @@ def main():
               "SUPERSECRET" not in summary)
         check("node_modules skipped", not any("node_modules" in f["file"] for f in findings))
 
+    # ---- Issue #3: inline comment mentioning ML-KEM must not downgrade tls-groups ----
+    with tempfile.TemporaryDirectory() as td3:
+        with open(os.path.join(td3, "nginx.conf"), "w", encoding="utf-8") as f:
+            f.write("ssl_ecdh_curve X25519; # TODO: ML-KEM\n")
+        f3, _ = scan_repo.scan(td3, [])
+        check("inline comment mentioning ML-KEM keeps tls-groups HIGH",
+              any(x["rule"] == "tls-groups" and x["severity"] == "HIGH" for x in f3), str(f3))
+
     new = check_tls.parse_handshake(SAMPLE_NEW)
     check("TLS parser: OpenSSL 3.5 format", new.get("group") == "X25519MLKEM768" and new.get("protocol") == "TLSv1.3")
     old = check_tls.parse_handshake(SAMPLE_OLD)
