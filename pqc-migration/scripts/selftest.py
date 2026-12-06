@@ -137,6 +137,22 @@ def main():
               "SUPERSECRET" not in summary)
         check("node_modules skipped", not any("node_modules" in f["file"] for f in findings))
 
+    # ---- symlink outside scan root check ----
+    with tempfile.TemporaryDirectory() as outer_td:
+        outside_file = os.path.join(outer_td, "outside_secret.py")
+        with open(outside_file, "w", encoding="utf-8") as f:
+            f.write("from cryptography.hazmat.primitives.asymmetric import rsa\nrsa.generate_private_key(65537, 2048)\n")
+        scan_root = os.path.join(outer_td, "repo")
+        os.makedirs(scan_root)
+        link_path = os.path.join(scan_root, "linked.py")
+        try:
+            os.symlink(outside_file, link_path)
+            sym_findings, _ = scan_repo.scan(scan_root, [])
+            check("file symlink pointing outside root is skipped",
+                  not any(f["file"] == "linked.py" for f in sym_findings), str(sym_findings))
+        except (OSError, NotImplementedError) as exc:
+            print(f"SKIP symlink test (symlink creation unavailable: {exc})")
+
     new = check_tls.parse_handshake(SAMPLE_NEW)
     check("TLS parser: OpenSSL 3.5 format", new.get("group") == "X25519MLKEM768" and new.get("protocol") == "TLSv1.3")
     old = check_tls.parse_handshake(SAMPLE_OLD)

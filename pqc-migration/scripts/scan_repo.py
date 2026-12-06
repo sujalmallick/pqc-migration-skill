@@ -218,13 +218,15 @@ def classify_path(rel: str) -> str:
 def iter_files(root, excludes, self_dir, pqcignore_rules=None, pqcignore_hits=None):
     gi_patterns = load_gitignore(root)
     pqcignore_rules = pqcignore_rules or []
+    root_real = os.path.realpath(root)
     for dirpath, dirnames, filenames in os.walk(root):
         rel_dir = os.path.relpath(dirpath, root).replace("\\", "/")
         if rel_dir == ".":
             rel_dir = ""
         kept_dirs = []
         for d in dirnames:
-            if d in SKIP_DIRS or os.path.abspath(os.path.join(dirpath, d)) == self_dir:
+            d_path = os.path.join(dirpath, d)
+            if d in SKIP_DIRS or os.path.islink(d_path) or os.path.abspath(d_path) == self_dir:
                 continue
             d_rel = f"{rel_dir}/{d}" if rel_dir else d
             if is_gitignored(d_rel, d, True, gi_patterns):
@@ -236,6 +238,13 @@ def iter_files(root, excludes, self_dir, pqcignore_rules=None, pqcignore_hits=No
             if fn in SKIP_FILES:
                 continue
             path = os.path.join(dirpath, fn)
+            if os.path.islink(path):
+                continue
+            try:
+                if os.path.commonpath([root_real, os.path.realpath(path)]) != root_real:
+                    continue
+            except ValueError:
+                continue
             rel = os.path.relpath(path, root)
             rel_posix = rel.replace("\\", "/")
             if is_gitignored(rel_posix, fn, False, gi_patterns):
