@@ -156,6 +156,8 @@ def parse_target(target):
     raw = target.strip()
     if not raw:
         raise ValueError("empty target")
+    if any(ord(c) <= 0x20 or ord(c) == 0x7F or c.isspace() for c in raw):
+        raise ValueError(f"invalid whitespace or control character in target {target!r}")
     parsed = urlsplit(raw if "://" in raw else f"//{raw}")
     host = parsed.hostname
     try:
@@ -164,6 +166,8 @@ def parse_target(target):
         raise ValueError(f"invalid port in target {target!r}") from exc
     if not host:
         raise ValueError(f"missing host in target {target!r}")
+    if host.startswith("-") or any(ord(c) <= 0x20 or ord(c) == 0x7F or c.isspace() for c in host):
+        raise ValueError(f"invalid host in target {target!r}")
     if port is None:
         port = 443
     if not (1 <= port <= 65535):
