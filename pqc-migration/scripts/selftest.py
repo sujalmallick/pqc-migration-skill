@@ -137,6 +137,15 @@ def main():
               "SUPERSECRET" not in summary)
         check("node_modules skipped", not any("node_modules" in f["file"] for f in findings))
 
+    # ---- crypto-libs ReDoS bound check ----
+    import time as _time
+    crypto_libs_rx = next(rx for rid, _, _, rx, _, _ in scan_repo.COMPILED if rid == "crypto-libs")
+    adv_line = ("crypto" * 333)[:2000]
+    t0 = _time.perf_counter()
+    crypto_libs_rx.search(adv_line)
+    elapsed_ms = (_time.perf_counter() - t0) * 1000.0
+    check("crypto-libs regex finishes 2000-char adversarial line under 50 ms", elapsed_ms < 50.0, f"{elapsed_ms:.2f} ms")
+
     new = check_tls.parse_handshake(SAMPLE_NEW)
     check("TLS parser: OpenSSL 3.5 format", new.get("group") == "X25519MLKEM768" and new.get("protocol") == "TLSv1.3")
     old = check_tls.parse_handshake(SAMPLE_OLD)

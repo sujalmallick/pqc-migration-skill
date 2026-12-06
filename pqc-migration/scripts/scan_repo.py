@@ -31,6 +31,7 @@ SKIP_FILES = {
     "go.sum", "Cargo.lock", "composer.lock", "Gemfile.lock",
 }
 MAX_BYTES = 1_000_000
+MAX_LINE_LEN = 2000
 SEV_ORDER = {"HIGH": 0, "MEDIUM": 1, "LOW": 2, "INFO": 3}
 
 MANIFESTS = ["package.json", "requirements*.txt", "pyproject.toml", "go.mod", "pom.xml",
@@ -92,7 +93,7 @@ RULES = [
 
     # ---- Libraries ----
     ("crypto-libs", "library", "INFO",
-     r"(?i)(?<![\w.-])[\"']?[\w./-]*(?:crypto|jwt|jose|jwk|pgp|gpg|ssl|tls|\brsa|ecdsa|x509)[\w./-]*[\"']?\s*(?:[:=<>~^\"']|\sv\d)",
+     r"(?i)(?<![\w.-])[\"']?[\w./-]{0,64}(?:crypto|jwt|jose|jwk|pgp|gpg|ssl|tls|\brsa|ecdsa|x509)[\w./-]{0,64}[\"']?\s*(?:[:=<>~^\"']|\sv\d)",
      "Crypto library dependency. Check whether the pinned version has ML-KEM/ML-DSA support.", MANIFESTS),
 
     # ---- PQC already present (good news) ----
@@ -273,7 +274,7 @@ def scan(root, excludes, pqcignore_rules=None, pqcignore_hits=None):
         files_scanned += 1
         path_type = classify_path(rel)
         for lineno, line in enumerate(text.splitlines(), 1):
-            if len(line) > 2000:
+            if len(line) > MAX_LINE_LEN:
                 continue
             line_is_pq = bool(PQ_LINE.search(line))
             line_has_tls13 = bool(TLS13_LINE.search(line))
