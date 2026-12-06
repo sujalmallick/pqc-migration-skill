@@ -10,9 +10,13 @@
 
 ## Release Assets
 - **Claude Code / CLI agents** (`pqc-migration.skill`, `42` files, includes `argument-hint`, `disable-model-invocation: true`, and `references/lang/*.md`):
-  - SHA-256: `b122c8207734aee8b507521038e5133910882fd5dc167ed5740caa25b845061e`
+  - SHA-256: `60ccbd8075de4d4d7455a070d33ac3733a9a04c4c6051a98c3e8478bff2a6ffc`
 - **Claude.ai web/desktop upload** (`pqc-migration-claude-ai.skill`, `12` files, frontmatter limited to `name`, `description`, `license`, `compatibility`, `manual-plus-auto-trigger`, `allowed-tools` omitted intentionally for Claude.ai sandbox, includes `references/lang/*.md`):
-  - SHA-256: `ba19944009b2884c68281cb70faee31fc78e03d2c0b9b69a7cdf088eac5c17e6`
+  - SHA-256: `96714460b6e2aa654ea7471e4211d5f8048031395ed29c43628770f6948a71d5`
+
+## Contributors
+- `@sujalmallick`
+- `@mangeshraut712` (PRs `#23`, `#24`)
 
 ## Install Paths per Agent
 
