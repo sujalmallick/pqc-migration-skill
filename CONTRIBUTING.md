@@ -29,3 +29,11 @@ Confirm the output ends with `All self-tests passed.`
 - **Python 3.8+ standard library only**: Do not add third-party dependencies. Everything must work on Windows, macOS, and Linux.
 - **No custom cryptography**: Never implement custom cryptographic primitives or protocols. Recommend only maintained standard libraries and tools (OpenSSL 3.5+, Go `crypto/mlkem`, BoringSSL/AWS-LC, Bouncy Castle, liboqs).
 - **Accurate claims**: Never label a system "quantum-safe" unless both key exchange and signatures/certificates are post-quantum. Link a primary source and check date for any PQ ecosystem support claim.
+
+## Pull request & release workflow
+
+1. **One fix per branch**: Branch from an up-to-date `main` (`git switch -c <type>/<short-name> main`) and link any public issue with `Closes #N`.
+2. **Test-first bug fixes**: Add a regression test in `pqc-migration/scripts/selftest.py` that fails before the fix and passes after, and run `selftest.py` locally on Windows and Linux/WSL.
+3. **CI checks**: All 4 matrix jobs (`ubuntu-22.04` Python `3.8`, `ubuntu-latest` Python `3.12`, `windows-latest` Python `3.8`, `windows-latest` Python `3.12`) must pass before squash-merging into `main`.
+4. **Security issues**: Do **not** open public issues or include exploit details for security vulnerabilities — follow [SECURITY.md](SECURITY.md) (GitHub private vulnerability reporting).
+5. **Release packages**: `.skill` archives are untracked in git (`.gitignore`) and rebuilt once at release time only, with SHA-256 hashes updated in `README.md` and `RELEASE_NOTES.md`.
