@@ -338,8 +338,11 @@ def main():
             f.write("package p\nimport \"crypto/rsa\"\nfunc g() { rsa.GenerateKey(nil, 2048) }\n")
         with open(os.path.join(ig_dir, "unit_test.go"), "w", encoding="utf-8") as f:
             f.write("package p\nimport \"crypto/rsa\"\nfunc TestG() { rsa.GenerateKey(nil, 2048) }\n")
+        os.makedirs(os.path.join(ig_dir, "src", "legacy"), exist_ok=True)
+        with open(os.path.join(ig_dir, "src", "legacy", "old.py"), "w", encoding="utf-8") as f:
+            f.write("from cryptography.hazmat.primitives.asymmetric import rsa\nrsa.generate_private_key(public_exponent=65537, key_size=2048)\n")
         with open(ig_path, "w", encoding="utf-8") as f:
-            f.write("# comment line\nsuppressed.py # decommissioned 2026-Q3\n*_test.go # unit tests\n")
+            f.write("# comment line\nsuppressed.py # decommissioned 2026-Q3\n*_test.go # unit tests\nlegacy/ # legacy dir\n")
         p_ok = subprocess.run([sys.executable, scan_script, ig_dir, "--json"], capture_output=True, text=True)
         d_ok = json.loads(p_ok.stdout) if p_ok.returncode == 0 else {}
         files_found = {x["file"] for x in d_ok.get("findings", [])}
@@ -351,6 +354,7 @@ def main():
             and "keep_test_helper.go" in files_found
             and "suppressed.py" not in files_found
             and "unit_test.go" not in files_found
+            and "src/legacy/old.py" not in files_found
             and d_ok.get("pqcignore_source") == "repo-local ignore file applied"
             and any(a["pattern"] == "suppressed.py" and "decommissioned 2026-Q3" in a["reason"] for a in applied),
             f"rc={p_ok.returncode} files={files_found} applied={applied}",
@@ -359,7 +363,7 @@ def main():
         check(
             "Default summary prints suppressed count, reasons, and repo-local note",
             p_def.returncode == 0
-            and "2 file(s) suppressed by .pqcignore (reasons listed) [repo-local ignore file applied]" in p_def.stdout
+            and "3 file(s) suppressed by .pqcignore (reasons listed) [repo-local ignore file applied]" in p_def.stdout
             and "decommissioned 2026-Q3" in p_def.stdout,
             p_def.stdout,
         )

@@ -183,10 +183,13 @@ def load_pqcignore(root: str, ignore_file=None):
 
 def match_pqcignore(rel_posix: str, name: str, rules):
     """Return matching (pattern, reason) from .pqcignore rules, or None."""
+    parts = rel_posix.split("/")[:-1]
     for pat, reason in rules:
         clean = pat.rstrip("/")
         if pat.endswith("/"):
             if rel_posix == clean or rel_posix.startswith(clean + "/"):
+                return pat, reason
+            if "/" not in clean and any(fnmatch.fnmatch(seg, clean) for seg in parts):
                 return pat, reason
         elif fnmatch.fnmatch(name, pat) or fnmatch.fnmatch(rel_posix, pat):
             return pat, reason
