@@ -106,16 +106,16 @@ Slash commands and agent configurations are **docs-verified, not live-tested** i
 
 ### 1. Recall on Multi-Surface Repos (`pomerium` @ `f0dd3f22`, `traefik-helm` @ `49257540`)
 
-**Stage 2 comparison (`n=3` per repo, blind, 2 evaluators, same `inherit` model):**
+**Step D re-benchmark (`n=3` per repo, blind, 2 evaluators, interleaved, `gemini-4-hydrogen-medium`, `0` runs `"not run"`):**
 
-| Condition | In-Scope Recall (E1 / E2) | All-GT Recall (E1 / E2) | False Alarms | Strict Act (0–4) | Input Tokens (Avg) | Output Tokens (Avg) | Wall Time (Avg) | Lines |
-| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| **C** (rules only, reused) | **81.8%** (`27/33`) / **81.8%** (`27/33`) | **87.5%** (`42/48`) / **87.5%** (`42/48`) | 0 | 3.83 | 108.3k | 15.2k | 131.7s | 93.3 |
-| **V1new-file** (`pqc-report-full.md`) | **78.8–81.8%** (`26–27/33`) | **83.3–87.5%** (`40–42/48`) | 0 | 4.00 | 103.3k | 15.8k | 158.8s | 134.5 |
-| **V1new-chat** (default summary) | **75.8%** (`25/33`) / **75.8%** (`25/33`) | **79.2%** (`38/48`) / **83.3%** (`40/48`) | 0 | 4.00 | 103.3k | 15.8k | 158.8s | 26.7 |
-| **E** (`DrCintas/quantum-safe` @ `05c8019`, MIT) | **72.7%** (`24/33`) / **72.7%** (`24/33`) | **79.2%** (`38/48`) / **79.2%** (`38/48`) | 0 | 2.50 | 119.9k | 16.3k | 139.7s | 49.0 |
+| Condition | In-Scope Recall (E1 / E2) | All-GT Recall (E1 / E2) | False Alarms | Strict Act (0–4) | Lines |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **C** (rules only) | **81.8%** (`27/33`) / **81.8%** (`27/33`) | **87.5%** (`42/48`) / **87.5%** (`42/48`) | 0 | 4.00 | 107.3 |
+| **V1-file** (`pqc-report-full.md`) | **78.8%** (`26/33`) / **81.8%** (`27/33`) | **85.4%** (`41/48`) / **87.5%** (`42/48`) | 0 | 4.00 | 144.3 |
+| **V1-chat** (default summary) | **75.8%** (`25/33`) / **75.8%** (`25/33`) | **83.3%** (`40/48`) / **83.3%** (`40/48`) | 0 | 4.00 | 25.7 |
 
-- **5-point stability rule (`V1new-chat` vs `C`, `n=3`):** `V1new-chat` (the default summary users see in chat) scores `25/33` (`75.8%`, both Eval 1 and Eval 2) vs `C` `27/33` (`81.8%`, both evaluators) = **`-6.0` percentage points** in-scope (`-8.3` pts Eval 1 / `-4.2` pts Eval 2 on All-GT: `38/48` and `40/48` vs `42/48`). Because `V1new-chat` exceeds the 5-point threshold, `pqc-migration` **remains beta**. `V1new-file` (`pqc-report-full.md`) spans `26–27/33` in-scope (`26/33` Eval 1, `27/33` Eval 2) and `40–42/48` All-GT (`40/48` Eval 1, `42/48` Eval 2).
+- **5-point stability rule (`V1-chat` vs `C`, `n=3`):** `V1-chat` scores `25/33` (`75.8%`, both evaluators) vs `C` `27/33` (`81.8%`, both evaluators) = **`-6.1` percentage points** in-scope (`-4.2` pts All-GT: `40/48` vs `42/48`). Because `V1-chat` exceeds the 5-point in-scope threshold, `pqc-migration` **remains beta**. `V1-file` (`pqc-report-full.md`) spans `26–27/33` in-scope and `41–42/48` All-GT.
+- **Step C trigger & `(verify)` trap checks (post-`3d927d4`):** `20/20` on the 20-prompt trigger router (`10/10` true positives including informal PQC readiness queries, `10/10` true negatives); `3/3` with the `(verify)` rule vs `0/3` without it on blind version-support trap prompts.
 - **Stage 2 caveats:**
   - GT #3 (witness cosigning keys) on `traefik-helm` was missed in all 3 `V1new` runs despite the 9-category checklist.
   - `C`, `V1new`, and `E` runs were **not interleaved in time** (`C` was reused from earlier runs).
@@ -143,7 +143,7 @@ Slash commands and agent configurations are **docs-verified, not live-tested** i
   - Claude.ai `manual-plus-auto-trigger` description explicitly excludes symmetric crypto (`AES`, `SHA-256`, `bcrypt`) and general coding questions (**design intent, not measured** — must be hand-tested after upload to Claude.ai):
     - **Should trigger (5, design intent):** (1) `"Audit this repo for post-quantum readiness."` (2) `"Are our RSA and ECDSA JWTs vulnerable to quantum computers?"` (3) `"Check if https://example.com supports X25519MLKEM768."` (4) `"Help me plan our migration off ECDH and RSA-OAEP for harvest-now-decrypt-later."` (5) `"Review our nginx TLS and SSH keys for PQC migration."`
     - **Should NOT trigger (5, design intent):** (1) `"Hash user passwords with bcrypt or argon2 in Node."` (2) `"Encrypt this database column with AES-256-GCM."` (3) `"Compute a SHA-256 checksum for this file in Python."` (4) `"Fix this TypeScript React hydration error."` (5) `"Explain how HMAC-SHA256 webhook verification works."`
-- **Evidence caveats:** Inter-evaluator agreement (`20/24` exact recall and `24/24` within ±1 in Stage 2; `32/36` actionability on the 36-run re-score) is **weak evidence** because both evaluators used the same rubric on small samples. In an earlier `B_7c` blind run, `[tool]` path redaction caused `VERIFY` deductions (`2.67` redacted vs `3.17` unredacted).
+- **Evidence caveats:** Step D inter-evaluator agreement (`17/18` exact `gt_matched`, `18/18` within ±1 on the 18 blind reports) uses the same rubric on small samples (`n=3` per repo). In an earlier `B_7c` blind run, `[tool]` path redaction caused `VERIFY` deductions (`2.67` redacted vs `3.17` unredacted).
 
 ### 2. Actionability & Token Cost (`node-express-boilerplate`, `django-oauth-toolkit`, `FiloSottile/age`; `n=2`, blind)
 
