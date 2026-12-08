@@ -1,0 +1,93 @@
+name: Open PR Limit
+
+on:
+  pull_request_target:
+    types: [opened, reopened]
+
+permissions:
+  pull-requests: write
+
+jobs:
+  enforce-pr-limit:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Enforce max 2 open PRs per contributor
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          MAX_OPEN_PRS: "2"
+          EXEMPT_USERS: "sujalmallick"
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import urllib.error
+          import urllib.request
+
+          TOKEN = os.environ["GITHUB_TOKEN"]
+          REPO = os.environ["GITHUB_REPOSITORY"]
+          MAX_OPEN = int(os.environ["MAX_OPEN_PRS"])
+          EXEMPT = {u.strip().lower() for u in os.environ["EXEMPT_USERS"].split(",") if u.strip()}
+
+          with open(os.environ["GITHUB_EVENT_PATH"], encoding="utf-8") as f:
+              event = json.load(f)
+
+          pr = event.get("pull_request") or {}
+          if not pr:
+              raise SystemExit(0)
+
+          author = (pr.get("user") or {}).get("login", "")
+          user_type = (pr.get("user") or {}).get("type", "")
+          if not author or author.lower() in EXEMPT or user_type == "Bot" or author.endswith("[bot]"):
+              raise SystemExit(0)
+
+          number = pr["number"]
+
+          def api(method, path, payload=None):
+              url = f"https://api.github.com{path}"
+              data = json.dumps(payload).encode("utf-8") if payload is not None else None
+              req = urllib.request.Request(
+                  url,
+                  data=data,
+                  method=method,
+                  headers={
+                      "Authorization": f"Bearer {TOKEN}",
+                      "Accept": "application/vnd.github+json",
+                      "X-GitHub-Api-Version": "2022-11-28",
+                      "Content-Type": "application/json",
+                  },
+              )
+              try:
+                  with urllib.request.urlopen(req, timeout=20) as resp:
+                      raw = resp.read().decode("utf-8")
+                      return json.loads(raw) if raw else {}
+              except urllib.error.HTTPError as exc:
+                  raise RuntimeError(f"GitHub API {method} {path} failed ({exc.code}): {exc.read().decode('utf-8', 'replace')}")
+
+          open_prs = []
+          page = 1
+          while True:
+              batch = api("GET", f"/repos/{REPO}/pulls?state=open&per_page=100&page={page}")
+              if not batch:
+                  break
+              open_prs.extend(batch)
+              if len(batch) < 100:
+                  break
+              page += 1
+
+          author_prs = [p for p in open_prs if ((p.get("user") or {}).get("login", "").lower() == author.lower())]
+          if len(author_prs) > MAX_OPEN:
+              other_refs = ", ".join(f"#{p['number']}" for p in author_prs if p["number"] != number)
+              api(
+                  "POST",
+                  f"/repos/{REPO}/issues/{number}/comments",
+                  {
+                      "body": (
+                          f"Hi @{author}, thanks for contributing! To keep the review queue manageable, "
+                          f"contributors are limited to **{MAX_OPEN} open pull requests** at a time "
+                          f"(you currently have {other_refs} open).\n\n"
+                          "Closing this PR for now—please feel free to reopen it once one of your existing PRs is merged or closed."
+                      )
+                  },
+              )
+              api("PATCH", f"/repos/{REPO}/pulls/{number}", {"state": "closed"})
+          PY
