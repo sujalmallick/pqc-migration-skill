@@ -62,6 +62,36 @@ class TestInstallCommands(unittest.TestCase):
             self.assertTrue(os.path.isdir(os.path.join(fake_home, ".claude", "commands")))
             self.assertTrue(os.path.isdir(os.path.join(fake_home, ".codex", "skills", "pqc-migration", "references", "lang")))
 
+    def test_symlink_outside_target_rejected(self):
+        with tempfile.TemporaryDirectory() as d:
+            proj = os.path.join(d, "proj")
+            cmd_dir = os.path.join(proj, ".claude", "commands")
+            os.makedirs(cmd_dir)
+            outside = os.path.join(d, "outside.txt")
+            with open(outside, "w", encoding="utf-8") as fh:
+                fh.write("KEEP_ORIGINAL\n")
+            missing_outside = os.path.join(d, "missing_outside.md")
+            try:
+                os.symlink(missing_outside, os.path.join(cmd_dir, "pqc-scan.md"))
+                os.symlink(outside, os.path.join(cmd_dir, "pqc-tls.md"))
+            except (OSError, NotImplementedError):
+                self.skipTest("symlinks unavailable in this environment")
+
+            r_no_force = subprocess.run(
+                [sys.executable, INSTALL_SCRIPT, "--agent", "claude", "--dest", proj],
+                capture_output=True, text=True, timeout=30,
+            )
+            self.assertEqual(r_no_force.returncode, 2)
+            self.assertFalse(os.path.exists(missing_outside))
+
+            r_force = subprocess.run(
+                [sys.executable, INSTALL_SCRIPT, "--agent", "claude", "--dest", proj, "--force"],
+                capture_output=True, text=True, timeout=30,
+            )
+            self.assertEqual(r_force.returncode, 2)
+            with open(outside, "r", encoding="utf-8") as fh:
+                self.assertEqual(fh.read(), "KEEP_ORIGINAL\n")
+
 
 if __name__ == "__main__":
     unittest.main()
