@@ -4,7 +4,7 @@
 - TLS checker: explain the bracket requirement for bare IPv6 targets before parsing the port; bracketed IPv6 targets remain supported.
 - TLS checker: report connection/DNS failures, timeouts and other inconclusive handshakes as `ERROR` on both local OpenSSL version paths; retain `NO_TLS13` for explicit protocol-version rejections.
 
-# pqc-migration v0.1.0-beta.1 (Pre-release)
+# pqc-migration v0.1.0-beta.2 (Pre-release)
 
 **Ships as beta.** Under the 5-point stability rule against rules-only `C` (`n=3` on `pomerium` @ `f0dd3f22` and `traefik-helm` @ `49257540`, blind, interleaved, `gemini-4-hydrogen-medium`, `0` runs `"not run"`), `V1-chat` (the default summary users see in chat) scored **`25/33` (`75.8%`, both Eval 1 and Eval 2) vs `C` `27/33` (`81.8%`, both evaluators)** on in-scope recall (**`-6.1` percentage points**; All-GT `40/48` [`83.3%`] vs `C` `42/48` [`87.5%`], `-4.2` pts). `V1-file` (`pqc-report-full.md`) scored **`26–27/33`** (`78.8–81.8%`) in-scope and **`41–42/48`** (`85.4–87.5%`) All-GT. Because `V1-chat` trails `C` by more than 5 points in-scope, `pqc-migration` remains beta.
 
@@ -16,9 +16,9 @@
 
 ## Release Assets
 - **Claude Code / CLI agents** (`pqc-migration.skill`, `42` files, includes `commands/`, `agents/openai.yaml`, `references/agent-setup.md`, and `references/lang/*.md`):
-  - SHA-256: `c05ec8aba812ec78a1f6cd7d351864c43d2cdbe1049721a3aa4571666af48ee6`
+  - SHA-256: `1374556aaa8d12117d406d7b5976a1591e32ceba6e4d45632961665872b72315`
 - **Claude.ai web/desktop upload** (`pqc-migration-claude-ai.skill`, `12` files, frontmatter limited to `name`, `description`, `compatibility`, includes `references/lang/*.md`):
-  - SHA-256: `87f8bda599aa856a642c0f50f24845663727d3f6c2508131dd24c8cf6e079ed6`
+  - SHA-256: `7918c4900757d76619dcd2a9fb47fcbf096b7c863efc7cabf7f7d7f8416db849`
 
 ## Contributors
 - `@sujalmallick`
@@ -50,8 +50,7 @@ For **Claude.ai**, enable **Code execution and file creation** under **Settings 
 
 ## Known Limitations
 - **Author email in public commit history**: The author's personal email appears in public commit history (a3857c8, 9b3ba6b, 6ffcf92); history was not rewritten.
-- **Stage 3b per-language references**: n=2, 2 repos (`pomerium`, `traefik-helm`; Go/Helm only), no recall drop, input tokens +0.7%, in-scope gain `16/22` to `18/22` is within noise; strict actionability agreement `10/16`; Python/Node/Java/.NET/Rust language files unbenchmarked (lang-file match is inferred from file timestamps for six files, and `other.md` changed after the benchmark — nginx/Envoy line only; not hash-verified before the run). `pomerium` and `traefik-helm` are now tuning repos; fresh-repo validation (Stage 4) has not been run.
-- **Stage 3b per-language references (`references/lang/*.md`)**: `n=2`, 2 repos (Go/Helm only), no recall drop, tokens `+0.7%`, gain within noise; Python/Node/Java/.NET/Rust files unbenchmarked. Lang-file content matches the 3b benchmark by timestamp inference for six files (prior to `python.md`'s post-benchmark `verify` note); `other.md` changed after the benchmark (`nginx`/`Envoy` line only).
+- **Stage 3b per-language references (`references/lang/*.md`)**: `n=2`, 2 repos (`pomerium`, `traefik-helm`; Go/Helm only), no recall drop, input tokens `+0.7%`, in-scope gain `16/22` to `18/22` (within noise), strict actionability agreement `10/16`; Python/Node/Java/.NET/Rust files unbenchmarked (lang-file match is inferred from file timestamps for six files, and `other.md` changed after the benchmark — nginx/Envoy line only; not hash-verified before the run). `pomerium` and `traefik-helm` are now tuning repos; fresh-repo validation (Stage 4) has not been run.
 - **Recall gap vs `C` & `traefik-helm` miss**: `V1-chat` (default summary) trails `C` by `2` in-scope items (`25/33 = 75.8%` vs `27/33 = 81.8%`, `-6.1` pts). On `traefik-helm`, GT #3 (witness cosigning keys) was missed in all 3 `V1-chat` runs despite the 9-category checklist.
 - **Stage 2 benchmark caveats (`DrCintas/quantum-safe` @ `05c8019`, MIT)**:
   - `C`, `V1new`, and `E` runs were **not interleaved in time** (`C` was reused from earlier runs).
