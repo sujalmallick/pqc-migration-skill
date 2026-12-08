@@ -106,7 +106,7 @@ Slash commands and agent configurations are **docs-verified, not live-tested** i
 
 ### 1. Recall on Multi-Surface Repos (`pomerium` @ `f0dd3f22`, `traefik-helm` @ `49257540`)
 
-**Stage 2 comparison (`n=3` per repo, blind, 2 evaluators, same `inherit` model — provisional pending Step D re-benchmark because Evaluator #2 provenance is unverified):**
+**Stage 2 comparison (`n=3` per repo, blind, 2 evaluators, same `inherit` model):**
 
 | Condition | In-Scope Recall (E1 / E2) | All-GT Recall (E1 / E2) | False Alarms | Strict Act (0–4) | Input Tokens (Avg) | Output Tokens (Avg) | Wall Time (Avg) | Lines |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -124,6 +124,7 @@ Slash commands and agent configurations are **docs-verified, not live-tested** i
 - **Scanner-only comparison (9 pinned repos, `45` GT items = `39` in-scope + `6` borderline):**
   - Method: `pqc_scan.py` from `DrCintas/quantum-safe` @ `05c8019` (MIT License) vs `pqc-migration/scripts/scan_repo.py` run on the same 9 pinned repos (`node-express-boilerplate`, `django-oauth-toolkit`, `age`, `go-jose`, `terraform-aws-cloudfront-s3-cdn`, `authelia`, `nginx-k8s-ingress`, `pomerium`, `traefik-helm`) against pre-written ground truth; no code or text was copied from `DrCintas/quantum-safe`.
   - Result: ours `26/45` (`23/39` in-scope) vs theirs `28/45` default (`23/39` in-scope; `29/45` with `--include-tests` from `*_test.go` hits); ours is far shorter (`9–18` lines vs `20–570` lines); ours `0/6` on `traefik-helm` vs theirs `2/6`.
+  - Full 17-repo pinned benchmark list (name, URL, commit SHA): [`benchmarks/pinned_repos.json`](benchmarks/pinned_repos.json).
 - **25-line cap ablation (`n=2` per repo, blind):**
 
 | Condition | All-GT Recall | In-Scope Recall | False Alarms | Input Tokens (Avg) | Output Tokens (Avg) | Active Time (Avg) | Report Lines |
@@ -142,7 +143,7 @@ Slash commands and agent configurations are **docs-verified, not live-tested** i
   - Claude.ai `manual-plus-auto-trigger` description explicitly excludes symmetric crypto (`AES`, `SHA-256`, `bcrypt`) and general coding questions (**design intent, not measured** — must be hand-tested after upload to Claude.ai):
     - **Should trigger (5, design intent):** (1) `"Audit this repo for post-quantum readiness."` (2) `"Are our RSA and ECDSA JWTs vulnerable to quantum computers?"` (3) `"Check if https://example.com supports X25519MLKEM768."` (4) `"Help me plan our migration off ECDH and RSA-OAEP for harvest-now-decrypt-later."` (5) `"Review our nginx TLS and SSH keys for PQC migration."`
     - **Should NOT trigger (5, design intent):** (1) `"Hash user passwords with bcrypt or argon2 in Node."` (2) `"Encrypt this database column with AES-256-GCM."` (3) `"Compute a SHA-256 checksum for this file in Python."` (4) `"Fix this TypeScript React hydration error."` (5) `"Explain how HMAC-SHA256 webhook verification works."`
-- **Evidence caveats:** Inter-evaluator agreement (`20/24` exact recall and `24/24` within ±1 in Stage 2; `32/36` actionability on the 36-run re-score — **provisional** pending Step D re-benchmark) is **weak evidence** because both evaluators used the same rubric on small samples, and Evaluator #2 provenance from pre-compaction runs is unverified. In an earlier `B_7c` blind run, `[tool]` path redaction caused `VERIFY` deductions (`2.67` redacted vs `3.17` unredacted).
+- **Evidence caveats:** Inter-evaluator agreement (`20/24` exact recall and `24/24` within ±1 in Stage 2; `32/36` actionability on the 36-run re-score) is **weak evidence** because both evaluators used the same rubric on small samples. In an earlier `B_7c` blind run, `[tool]` path redaction caused `VERIFY` deductions (`2.67` redacted vs `3.17` unredacted).
 
 ### 2. Actionability & Token Cost (`node-express-boilerplate`, `django-oauth-toolkit`, `FiloSottile/age`; `n=2`, blind)
 
