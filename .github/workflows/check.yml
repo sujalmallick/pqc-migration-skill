@@ -48,7 +48,6 @@ jobs:
         run: python tools/check.py --ci
 
   check-macos:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: macos-latest
     steps:
       - name: Checkout repository
