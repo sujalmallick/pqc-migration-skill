@@ -92,6 +92,22 @@ class TestInstallCommands(unittest.TestCase):
             with open(outside, "r", encoding="utf-8") as fh:
                 self.assertEqual(fh.read(), "KEEP_ORIGINAL\n")
 
+    def test_symlinked_dest_parent_allowed(self):
+        with tempfile.TemporaryDirectory() as d:
+            real_dest = os.path.join(d, "real_dest")
+            link_dest = os.path.join(d, "link_dest")
+            os.makedirs(real_dest)
+            try:
+                os.symlink(real_dest, link_dest)
+            except (OSError, NotImplementedError):
+                self.skipTest("symlinks unavailable in this environment")
+
+            r = subprocess.run(
+                [sys.executable, INSTALL_SCRIPT, "--agent", "claude", "--dest", link_dest, "--dry-run"],
+                capture_output=True, text=True, timeout=30,
+            )
+            self.assertEqual(r.returncode, 0, r.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()
