@@ -482,6 +482,23 @@ def main():
     dangling_lang = [r for r in lang_refs if not os.path.isfile(os.path.join(skill_root, r))]
     check("All 7 per-language reference files exist, are referenced in SKILL.md, with no dangling refs", all_exist and all_reffd and not dangling_lang, f"dangling={dangling_lang}")
 
+    # ---- Issue #7: skipped lines > MAX_LINE_LEN are reported, not silently dropped ----
+    with tempfile.TemporaryDirectory() as ll_dir:
+        with open(os.path.join(ll_dir, "bundle.min.js"), "w", encoding="utf-8") as f:
+            f.write("x" * 2050 + "\n")
+        p_ll_json = subprocess.run([sys.executable, scan_script, ll_dir, "--json"], capture_output=True, text=True)
+        d_ll = json.loads(p_ll_json.stdout) if p_ll_json.returncode == 0 else {}
+        sll = d_ll.get("skipped_long_lines", {})
+        p_ll_sum = subprocess.run([sys.executable, scan_script, ll_dir], capture_output=True, text=True)
+        check(
+            "Skipped lines > 2000 chars are reported in --json and summary",
+            p_ll_json.returncode == 0
+            and sll.get("count") == 1
+            and "bundle.min.js" in sll.get("files", [])
+            and "Skipped 1 line(s) > 2000 chars" in p_ll_sum.stdout,
+            f"json={sll} sum={p_ll_sum.stdout!r}",
+        )
+
     print()
     if failures:
         print(f"{len(failures)} check(s) FAILED: " + "; ".join(failures))

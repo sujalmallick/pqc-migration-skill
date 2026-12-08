@@ -269,7 +269,7 @@ def iter_files(root, excludes, self_dir, pqcignore_rules=None, pqcignore_hits=No
             yield path, rel, fn
 
 
-def scan(root, excludes, pqcignore_rules=None, pqcignore_hits=None):
+def scan(root, excludes, pqcignore_rules=None, pqcignore_hits=None, long_line_skips=None):
     self_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     # Dedupe by (rule, file): keep first hit and track occurrence count
     deduped = {}
@@ -288,6 +288,8 @@ def scan(root, excludes, pqcignore_rules=None, pqcignore_hits=None):
         path_type = classify_path(rel)
         for lineno, line in enumerate(text.splitlines(), 1):
             if len(line) > MAX_LINE_LEN:
+                if long_line_skips is not None:
+                    long_line_skips.append(rel.replace("\\", "/"))
                 continue
             line_code = INLINE_COMMENT.sub("", line)
             line_is_pq = bool(PQ_LINE.search(line_code))
@@ -358,7 +360,7 @@ def summarize_pqcignore(pqcignore_hits):
     return [{"pattern": pat, "reason": reason, "files": sorted(files)} for (pat, reason), files in sorted(grouped.items())]
 
 
-def render_summary(findings, files_scanned, pqcignore_hits=None, is_repo_local=False):
+def render_summary(findings, files_scanned, pqcignore_hits=None, is_repo_local=False, long_line_skips=None):
     """Compact summary grouped by rule and path type (<= 60 lines)."""
     actionable = [f for f in findings if f["confidence"] != "low" and f["severity"] != "INFO"]
     info_high = [f for f in findings if f["confidence"] != "low" and f["severity"] == "INFO"]
@@ -415,11 +417,17 @@ def render_summary(findings, files_scanned, pqcignore_hits=None, is_repo_local=F
     elif is_repo_local:
         out += ["", "0 file(s) suppressed by .pqcignore [repo-local ignore file applied]."]
 
+    if long_line_skips:
+        uniq = sorted(set(long_line_skips))
+        sample = ", ".join(f"`{f}`" for f in uniq[:3])
+        extra = f" (+{len(uniq) - 3} more)" if len(uniq) > 3 else ""
+        out += ["", f"Skipped {len(long_line_skips)} line(s) > {MAX_LINE_LEN} chars across {len(uniq)} file(s): {sample}{extra}."]
+
     out += ["", "_Heuristic scan: review each hit in context before acting._"]
     return "\n".join(out)
 
 
-def render_markdown(findings, files_scanned, max_per_rule, pqcignore_hits=None, is_repo_local=False):
+def render_markdown(findings, files_scanned, max_per_rule, pqcignore_hits=None, is_repo_local=False, long_line_skips=None):
     by_rule = defaultdict(list)
     for f in findings:
         by_rule[f["rule"]].append(f)
@@ -458,6 +466,14 @@ def render_markdown(findings, files_scanned, max_per_rule, pqcignore_hits=None, 
         for g in ignored:
             out.append(f"- `{g['pattern']}` ({len(g['files'])} file(s)): {g['reason']}")
         out.append("")
+    if long_line_skips:
+        uniq = sorted(set(long_line_skips))
+        out.append(f"## Skipped long lines (> {MAX_LINE_LEN} chars): {len(long_line_skips)} line(s) across {len(uniq)} file(s)")
+        for f in uniq[:10]:
+            out.append(f"- `{f}`")
+        if len(uniq) > 10:
+            out.append(f"- ... and {len(uniq) - 10} more")
+        out.append("")
     out.append("_Heuristic scan: review each hit in context before acting._")
     return "\n".join(out)
 
@@ -491,7 +507,8 @@ def main():
         return 2
 
     pqcignore_hits = []
-    findings, n = scan(root, args.exclude, pqcignore_rules, pqcignore_hits)
+    long_line_skips = []
+    findings, n = scan(root, args.exclude, pqcignore_rules, pqcignore_hits, long_line_skips)
     findings.sort(key=lambda f: (SEV_ORDER[f["severity"]], f["rule"], f["file"], f["line"]))
 
     if args.json:
@@ -501,11 +518,17 @@ def main():
         ignored = summarize_pqcignore(pqcignore_hits)
         if ignored:
             payload["pqcignore_applied"] = ignored
+        if long_line_skips:
+            payload["skipped_long_lines"] = {
+                "count": len(long_line_skips),
+                "max_line_len": MAX_LINE_LEN,
+                "files": sorted(set(long_line_skips)),
+            }
         print(json.dumps(payload, indent=2))
     elif args.full:
-        print(render_markdown(findings, n, args.max_per_rule, pqcignore_hits, is_repo_local))
+        print(render_markdown(findings, n, args.max_per_rule, pqcignore_hits, is_repo_local, long_line_skips))
     else:
-        print(render_summary(findings, n, pqcignore_hits, is_repo_local))
+        print(render_summary(findings, n, pqcignore_hits, is_repo_local, long_line_skips))
 
     if args.fail_on:
         limit = SEV_ORDER[args.fail_on]
