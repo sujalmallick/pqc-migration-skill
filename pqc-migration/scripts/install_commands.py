@@ -81,7 +81,7 @@ def _ensure_within(path, root_real):
                 in_root = False
             if not in_root:
                 raise ValueError(f"refusing symlink pointing outside target directory: {cur}")
-        if os.path.abspath(cur) == root_real or os.path.dirname(cur) == cur:
+        if os.path.abspath(cur) == root_real or os.path.realpath(cur) == root_real or os.path.dirname(cur) == cur:
             break
         cur = os.path.dirname(cur)
 
@@ -113,7 +113,7 @@ def install_for_agent(agent, dest_root, use_global, dry_run, force):
         return 0
     base = os.path.expanduser("~") if use_global else os.path.abspath(dest_root)
     base_real = os.path.realpath(base)
-    target_dir = os.path.join(base, rel)
+    target_dir = os.path.join(base_real, rel)
     try:
         _ensure_within(target_dir, base_real)
     except ValueError as exc:
