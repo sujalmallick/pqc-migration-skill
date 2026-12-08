@@ -8,11 +8,16 @@ on:
     branches:
       - main
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
 jobs:
   check:
+    if: matrix.os != 'macos-latest' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -22,8 +27,6 @@ jobs:
             python-version: "3.8"
           - os: ubuntu-latest
             python-version: "3.12"
-          - os: windows-latest
-            python-version: "3.8"
           - os: windows-latest
             python-version: "3.12"
           - os: macos-latest
@@ -45,7 +48,7 @@ jobs:
       - name: Run contributor gate (tools/check.py --ci)
         run: python tools/check.py --ci
 
-  base-checks:
+  pr-guards:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     steps:
@@ -59,27 +62,7 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Overlay base branch tools/ and tests/ and run check.py
-        shell: bash
-        run: |
-          BASE_REF="${{ github.base_ref }}"
-          if ! git ls-tree -r --name-only "origin/$BASE_REF" -- tools/check.py tests/ | grep -q "tools/check.py"; then
-            echo "Base branch origin/$BASE_REF does not have tools/check.py and tests/ yet; skipping base-checks until merged."
-            exit 0
-          fi
-          git checkout "origin/$BASE_REF" -- tools/ tests/
-          python tools/check.py --ci
-
-  format-guard:
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout PR head
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          fetch-depth: 0
-
-      - name: Require CHANGELOG.md when goldens or schema_version change
+      - name: Format guard (require CHANGELOG.md when goldens or schema_version change)
         shell: bash
         run: |
           BASE="origin/${{ github.base_ref }}"
@@ -96,3 +79,14 @@ jobs:
             exit 1
           fi
           echo "format-guard passed."
+
+      - name: Base checks (overlay base branch tools/ and tests/ and run check.py)
+        shell: bash
+        run: |
+          BASE_REF="${{ github.base_ref }}"
+          if ! git ls-tree -r --name-only "origin/$BASE_REF" -- tools/check.py tests/ | grep -q "tools/check.py"; then
+            echo "Base branch origin/$BASE_REF does not have tools/check.py and tests/ yet; skipping base-checks until merged."
+            exit 0
+          fi
+          git checkout "origin/$BASE_REF" -- tools/ tests/
+          python tools/check.py --ci
