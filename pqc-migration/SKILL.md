@@ -133,5 +133,6 @@ Rules for this format:
   is recorded traffic and slow migrations, not an imminent break.
 - **Verify current facts** (browser/CA/library support changes fast) with a web search when
   one is available, and say what you checked.
+- **Don't guess version support**: never state that a specific package version, container image, or cloud service ships OpenSSL 3.5+ or PQC unless you checked it in this session (doc fetch or command output); otherwise mark it `(verify)` and put the check in `VERIFY`.
 - **Never print private key contents** from files the scanner flags. Recommend removing and
   rotating committed private keys.

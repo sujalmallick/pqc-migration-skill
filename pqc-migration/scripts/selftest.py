@@ -468,6 +468,8 @@ def main():
     check("SKILL.md contains all 9 coverage checklist categories", all(c in skill_text for c in required_cats))
     has_report_file = ("pqc-report-full.md" in skill_text and "findings in pqc-report-full.md" in skill_text)
     check("SKILL.md specifies pqc-report-full.md and summary line", has_report_file)
+    check("SKILL.md forbids guessing unverified version support",
+          "Don't guess version support" in skill_text and "(verify)" in skill_text)
 
     claude_ai_pkg = os.path.join(os.path.dirname(skill_root), "pqc-migration-claude-ai.skill")
     allowed_ai_keys = {"name", "description", "license", "allowed-tools", "metadata", "compatibility"}
