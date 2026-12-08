@@ -80,20 +80,40 @@ jobs:
               for p in changed_paths
           )
 
-          checks = [
-              f"- {'✅' if has_issue else '⚠️'} **Linked issue:** "
-              + ("Found `Closes/Fixes #<id>` reference." if has_issue else "Please link the issue in the PR description (e.g. `Closes #123`)."),
-              f"- {'✅' if (not scripts_touched or tests_touched) else '⚠️'} **Tests:** "
-              + ("Test coverage updated." if tests_touched else ("No script changes detected." if not scripts_touched else "Script changes should include positive and negative tests in `selftest.py` or `tests/`.")),
-              "- ⏳ **CI Gate:** A maintainer will approve the GitHub Actions run (`python tools/check.py --ci`) shortly. Make sure `python tools/check.py` passes locally too.",
-          ]
+          issue_status = "✅" if has_issue else "⚠️"
+          issue_detail = (
+              "Found `Closes/Fixes #<id>` reference."
+              if has_issue
+              else "Please link an issue in the PR description (e.g. `Closes #123`)."
+          )
+
+          tests_ok = not scripts_touched or tests_touched
+          tests_status = "✅" if tests_ok else "⚠️"
+          if tests_touched:
+              tests_detail = "Test coverage updated."
+          elif not scripts_touched:
+              tests_detail = "No script changes detected."
+          else:
+              tests_detail = "Script changes need positive and negative tests in `selftest.py` or `tests/`."
 
           msg = (
               f"{MARKER}\n"
-              f"Welcome and thanks for your first contribution, @{author}! 🎉\n\n"
+              f"👋 **Welcome to `pqc-migration`, @{author}!** Thanks for opening your first pull request.\n\n"
               "### Automated Pre-Check\n"
-              + "\n".join(checks)
-              + "\n\nPlease address any `⚠️` items above—once CI is green, a maintainer will review your PR."
+              "| Check | Status | Details |\n"
+              "| :--- | :--- | :--- |\n"
+              f"| **Linked issue** | {issue_status} | {issue_detail} |\n"
+              f"| **Test coverage** | {tests_status} | {tests_detail} |\n"
+              "| **CI gate** | ⏳ | Waiting for maintainer approval to run `tools/check.py --ci` |\n\n"
+              "<details>\n"
+              "<summary>📋 Contributor quick checklist (run locally before pushing)</summary>\n\n"
+              "- Run the full contributor gate locally: `python tools/check.py`\n"
+              "- Run the self-tests: `python pqc-migration/scripts/selftest.py`\n"
+              "- For scanner or CLI changes, include **both a positive and a negative** test case.\n"
+              f"- See [CONTRIBUTING.md](https://github.com/{REPO}/blob/main/CONTRIBUTING.md) for the full review checklist and PR guidelines.\n\n"
+              "</details>\n\n"
+              "**What happens next:** A maintainer will approve the GitHub Actions workflow run shortly. "
+              "Once all checks are green, your PR will be reviewed—thanks for your patience!"
           )
 
           existing = api("GET", f"/repos/{REPO}/issues/{number}/comments?per_page=100")
