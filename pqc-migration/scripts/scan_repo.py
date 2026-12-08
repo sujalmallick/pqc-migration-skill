@@ -114,6 +114,21 @@ DOC_EXTS = (".md", ".rst", ".txt", ".1", ".ronn", ".html", ".adoc")
 COMPILED = [(i, c, s, re.compile(p, re.IGNORECASE if i in {"tls-protocols", "old-runtime", "pqc-present"} else 0), n, g)
             for i, c, s, p, n, g in RULES]
 
+_SECRET_PATTERNS = [
+    (re.compile(r"\bBearer\s+[A-Za-z0-9._~+/=-]{8,}"), "Bearer [REDACTED]"),
+    (re.compile(r"(?i)\b(pass(?:phrase|out)?\s*[:=]\s*)\S+"), r"\1[REDACTED]"),
+    (re.compile(r"(?i)(\b[A-Z0-9_]*(?:SECRET|TOKEN|PASSWORD|PASSWD|API_KEY|PRIVATE_KEY|AUTH_KEY)\b\s*[:=]\s*)(?:\"[^\"]*\"|'[^']*'|\S+)"), r"\1[REDACTED]"),
+    (re.compile(r"(-----BEGIN (?:RSA |EC |DSA |ENCRYPTED |OPENSSH )?PRIVATE KEY-----).*"), r"\1 [content hidden]"),
+    (re.compile(r"(ssh-(?:rsa|ed25519)|ecdsa-sha2-nistp\d+)\s+AAAA\S+"), r"\1 [content hidden]"),
+]
+
+
+def redact_secrets(text: str) -> str:
+    """Redact common credentials and inline private-key material from a snippet."""
+    for rx, repl in _SECRET_PATTERNS:
+        text = rx.sub(repl, text)
+    return text
+
 
 def is_binary(chunk: bytes) -> bool:
     return b"\x00" in chunk
@@ -323,7 +338,7 @@ def scan(root, excludes, pqcignore_rules=None, pqcignore_hits=None, long_line_sk
                     else:
                         confidence = "medium"
 
-                    snippet = line.strip()
+                    snippet = redact_secrets(line.strip())
                     if cur_rid == "key-files":
                         snippet = snippet[:30] + " [content hidden]"
 

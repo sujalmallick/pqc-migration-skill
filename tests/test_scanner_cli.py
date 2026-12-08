@@ -83,6 +83,21 @@ class TestScannerCLI(unittest.TestCase):
             self.assertNotIn("pqcignore_source", ext_data)
             self.assertEqual({f["file"] for f in ext_data["findings"]}, {"skip.py"})
 
+    def test_secret_redaction_in_full_and_json(self):
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, "deploy.sh"), "w", encoding="utf-8") as fh:
+                fh.write("openssl genrsa -passout pass:SuperSecretPass123 2048\n")
+                fh.write('curl -H "Authorization: Bearer sk_live_51AbcDefSecretToken999" https://api.example.com --tlsv1.2\n')
+            with open(os.path.join(d, "app.env"), "w", encoding="utf-8") as fh:
+                fh.write('JWT_SIGNING_SECRET="my-super-secret-jwt-key-value" # RS256\n')
+
+            for args in (("--full",), ("--json",)):
+                r = self._run(d, *args)
+                self.assertEqual(r.returncode, 0, r.stderr)
+                for secret in ("SuperSecretPass123", "sk_live_51AbcDefSecretToken999", "my-super-secret-jwt-key-value"):
+                    self.assertNotIn(secret, r.stdout)
+                self.assertIn("[REDACTED]", r.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()
