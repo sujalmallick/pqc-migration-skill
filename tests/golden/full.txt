@@ -1,0 +1,30 @@
+# PQC readiness scan
+
+Files scanned: 4  |  Findings: 5  |  HIGH: 3  MEDIUM: 2  LOW: 0  INFO: 0
+
+## [HIGH] kex-ecdh (key-exchange): 1 file(s)
+_Classical key agreement. Use a hybrid (X25519MLKEM768) or ML-KEM instead._
+
+- `nginx.conf:2` [high/infra]: `ssl_ecdh_curve X25519;`
+
+## [HIGH] tls-groups (key-exchange): 1 file(s)
+_TLS group/curve config. Make sure X25519MLKEM768 is listed first (needs TLS 1.3 + OpenSSL 3.5+/BoringSSL/Go 1.24+)._
+
+- `nginx.conf:2` [high/infra]: `ssl_ecdh_curve X25519;`
+
+## [HIGH] tls-protocols (key-exchange): 1 file(s)
+_TLS version config without TLS 1.3. Hybrid PQ key exchange only works on TLS 1.3: enable it._
+
+- `nginx.conf:1` [high/infra]: `ssl_protocols TLSv1.2;`
+
+## [MEDIUM] jwt-sig (signature): 1 file(s)
+_JWT/JOSE signature algorithm. Short-lived auth tokens: lower urgency. Keep the algorithm configurable._
+
+- `jwt.js:1` [high/src]: `jwt.sign(p, k, { algorithm: 'RS256' });`
+
+## [MEDIUM] rsa-keygen (key-generation): 1 file(s)
+_RSA key generation. Inventory what the key protects and plan a PQ replacement (see references)._
+
+- `app.go:3` [high/src]: `rsa.GenerateKey(nil, 2048)`
+
+_Heuristic scan: review each hit in context before acting._

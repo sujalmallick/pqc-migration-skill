@@ -1,0 +1,87 @@
+[
+  {
+    "name": "age",
+    "url": "https://github.com/FiloSottile/age.git",
+    "commit": "27282b6f4feedd127d810e21e119d1ca61fcbadb"
+  },
+  {
+    "name": "authelia",
+    "url": "https://github.com/authelia/authelia.git",
+    "commit": "e20bff1806e683425ee99f0bc9667d2aeefff952"
+  },
+  {
+    "name": "django-oauth-toolkit",
+    "url": "https://github.com/jazzband/django-oauth-toolkit.git",
+    "commit": "275b13c4c272559e70183f1267d1104b819577ce"
+  },
+  {
+    "name": "django-realworld",
+    "url": "https://github.com/gothinkster/django-realworld-example-app.git",
+    "commit": "29c9d42831fa0cfc5a4aa7561f674396eacf20a2"
+  },
+  {
+    "name": "docker-swag",
+    "url": "https://github.com/linuxserver/docker-swag.git",
+    "commit": "13aa2091d1cf10edce1faa123bd21f5ccc4dc379"
+  },
+  {
+    "name": "go-jose",
+    "url": "https://github.com/go-jose/go-jose.git",
+    "commit": "14a45b3a2e4ba87a8b434315290806710d0ebd49"
+  },
+  {
+    "name": "haproxy-helm",
+    "url": "https://github.com/haproxytech/helm-charts.git",
+    "commit": "a858dc536170a89e7ffa062802880e1ece00cba3"
+  },
+  {
+    "name": "jupyterhub",
+    "url": "https://github.com/jupyterhub/jupyterhub.git",
+    "commit": "a8baf1bed11af907a4bcaef30b02988d1610a1d1"
+  },
+  {
+    "name": "nginx-k8s-ingress",
+    "url": "https://github.com/nginxinc/kubernetes-ingress.git",
+    "commit": "fbae610359bfb9a5c15bb083b32c6c3bbcfa23b8"
+  },
+  {
+    "name": "node-express-boilerplate",
+    "url": "https://github.com/hagopj13/node-express-boilerplate.git",
+    "commit": "179ae84efec61b14206d0305d941daed6c6d07f9"
+  },
+  {
+    "name": "pomerium",
+    "url": "https://github.com/pomerium/pomerium.git",
+    "commit": "f0dd3f2204475b0f54c8e265ca1ce30a44f28d3c"
+  },
+  {
+    "name": "quantum-safe",
+    "url": "https://github.com/DrCintas/quantum-safe.git",
+    "commit": "05c801920dbdb35d419b18c913cd34819fed18fd"
+  },
+  {
+    "name": "smallstep-certs",
+    "url": "https://github.com/smallstep/certificates.git",
+    "commit": "0626075584ac8cd560bcbe542fa46135ccc18b7e"
+  },
+  {
+    "name": "sops",
+    "url": "https://github.com/getsops/sops.git",
+    "commit": "e122fc94e6ff8ba1c121d4beaacfaf8f941adea3"
+  },
+  {
+    "name": "terraform-aws-alb",
+    "url": "https://github.com/terraform-aws-modules/terraform-aws-alb.git",
+    "commit": "6c6e48c10d450d01cf6715346e926df0b858efc2"
+  },
+  {
+    "name": "terraform-aws-cloudfront-s3-cdn",
+    "url": "https://github.com/cloudposse/terraform-aws-cloudfront-s3-cdn.git",
+    "commit": "c77bea63733a1305cdd1f8a77d37e0ad5c46ac68"
+  },
+  {
+    "name": "traefik-helm",
+    "url": "https://github.com/traefik/traefik-helm-chart.git",
+    "commit": "492575401596ef9401b83120f69fd8afdc5339cc"
+  }
+]

@@ -1,0 +1,108 @@
+name: Check
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-22.04
+            python-version: "3.8"
+          - os: ubuntu-latest
+            python-version: "3.12"
+          - os: windows-latest
+            python-version: "3.12"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Build .skill packages for selftest
+        run: |
+          python -c "import os, zipfile; z=zipfile.ZipFile('pqc-migration-claude-ai.skill','w',zipfile.ZIP_DEFLATED); txt=open('pqc-migration/SKILL.md',encoding='utf-8').read(); parts=txt.split('---\n',2); fm='\n'.join(l for l in parts[1].splitlines() if l.split(':',1)[0].strip() in {'name','description','license','allowed-tools','metadata','compatibility'}); z.writestr('pqc-migration/SKILL.md','---\n'+fm+'\n---\n'+parts[2]); [z.write(os.path.join(dp,fn), os.path.join(dp,fn).replace('\\\\','/')) for sub in ('references','scripts') for dp,_,fns in os.walk(os.path.join('pqc-migration',sub)) for fn in fns if not fn.endswith('.pyc')]; z.close()"
+
+      - name: Run contributor gate (tools/check.py --ci)
+        run: python tools/check.py --ci
+
+  check-macos:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+
+      - name: Build .skill packages for selftest
+        run: |
+          python -c "import os, zipfile; z=zipfile.ZipFile('pqc-migration-claude-ai.skill','w',zipfile.ZIP_DEFLATED); txt=open('pqc-migration/SKILL.md',encoding='utf-8').read(); parts=txt.split('---\n',2); fm='\n'.join(l for l in parts[1].splitlines() if l.split(':',1)[0].strip() in {'name','description','license','allowed-tools','metadata','compatibility'}); z.writestr('pqc-migration/SKILL.md','---\n'+fm+'\n---\n'+parts[2]); [z.write(os.path.join(dp,fn), os.path.join(dp,fn).replace('\\\\','/')) for sub in ('references','scripts') for dp,_,fns in os.walk(os.path.join('pqc-migration',sub)) for fn in fns if not fn.endswith('.pyc')]; z.close()"
+
+      - name: Run contributor gate (tools/check.py --ci)
+        run: python tools/check.py --ci
+
+  pr-guards:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout PR head
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+
+      - name: Format guard (require CHANGELOG.md when goldens or schema_version change)
+        shell: bash
+        run: |
+          BASE="origin/${{ github.base_ref }}"
+          CHANGED=$(git diff --name-only "$BASE...HEAD")
+          NEEDS_CHANGELOG=0
+          if echo "$CHANGED" | grep -q "^tests/golden/"; then
+            NEEDS_CHANGELOG=1
+          fi
+          if git diff "$BASE...HEAD" -- pqc-migration/scripts/scan_repo.py | grep -q "schema_version"; then
+            NEEDS_CHANGELOG=1
+          fi
+          if [ "$NEEDS_CHANGELOG" -eq 1 ] && ! echo "$CHANGED" | grep -q "^CHANGELOG.md$"; then
+            echo "ERROR: tests/golden/** or schema_version changed, so CHANGELOG.md must also be updated."
+            exit 1
+          fi
+          echo "format-guard passed."
+
+      - name: Base checks (overlay base branch tools/ and tests/ and run check.py)
+        shell: bash
+        run: |
+          BASE_REF="${{ github.base_ref }}"
+          if ! git ls-tree -r --name-only "origin/$BASE_REF" -- tools/check.py tests/ | grep -q "tools/check.py"; then
+            echo "Base branch origin/$BASE_REF does not have tools/check.py and tests/ yet; skipping base-checks until merged."
+            exit 0
+          fi
+          git checkout "origin/$BASE_REF" -- tools/ tests/
+          python tools/check.py --ci

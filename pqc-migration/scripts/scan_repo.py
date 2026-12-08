@@ -519,7 +519,7 @@ def main():
     findings.sort(key=lambda f: (SEV_ORDER[f["severity"]], f["rule"], f["file"], f["line"]))
 
     if args.json:
-        payload = {"files_scanned": n, "findings": findings}
+        payload = {"schema_version": 1, "files_scanned": n, "findings": findings}
         if is_repo_local:
             payload["pqcignore_source"] = "repo-local ignore file applied"
         ignored = summarize_pqcignore(pqcignore_hits)

@@ -1,0 +1,1 @@
+crypto.publicEncrypt(pub, buf);

@@ -1,14 +1,20 @@
 ## Summary
 - What changed and why:
 
+## Gate Output
+- Last line of `python tools/check.py`: ``
+
+## Questions
+- Output or report format changed? `yes / no` *(yes = golden updated + `CHANGELOG.md` entry)*
+- Changes rules or `SKILL.md` behavior? `yes / no` *(yes = maintainer will benchmark)*
+- AI-assisted? `yes / no`
+
 ## Checklist
 - [ ] What changed and why
-- [ ] `selftest` passes (paste the last line):
-- [ ] New/changed rule has a positive AND a negative test
-- [ ] If the scanner changed: `recall_check` shows no regression on the pinned repos
+- [ ] `python tools/check.py` passes locally
+- [ ] New/changed rule has `tests/fixtures/rules/<id>/pos/*` AND `neg/*` fixtures
 - [ ] No new dependencies; works on Windows, macOS, Linux
-- [ ] Any claim about PQ support in docs links a source and a date checked
+- [ ] Any claim about PQ support in docs has `last checked: <date|unverified>, source: <URL>`
 - [ ] No "quantum-safe" wording unless both key exchange and signatures are PQ
-- [ ] Benchmark claims include `n`, raw counts (`found/total`) and runs marked `"not run"`
 - [ ] No real keys or secrets in fixtures
-- [ ] Docs updated (README, RELEASE_NOTES, or references) if behavior or CLI flags changed
+- [ ] Docs updated (`README.md`, `RELEASE_NOTES.md`, or `references/`) if behavior or CLI flags changed

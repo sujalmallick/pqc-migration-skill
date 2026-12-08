@@ -1,87 +1,17 @@
-# Contributing to pqc-migration
+# Contributing to pqc-migration-skill
 
-Thank you for contributing to `pqc-migration`.
+Thank you for contributing. Please follow this workflow:
 
-## Branch workflow
+1. **Fork and branch:** Fork the repo and branch from `main` (never push directly to `main`).
+2. **Run local checks:** Run `python tools/check.py` (or `python3 tools/check.py`) locally and fix all failures before pushing.
+   - Optional pre-push hook: `python tools/install_hooks.py` installs a hook that runs `python tools/check.py --fast`.
+3. **Add tests:** Every new scanner rule requires a `RULES` entry plus both `tests/fixtures/rules/<id>/pos/*` and `tests/fixtures/rules/<id>/neg/*` fixtures.
+4. **Format or schema changes:** If output format or JSON schema changes, run `python tools/check.py --update-golden`, explain why in the PR, and add a `CHANGELOG.md` entry.
+5. **Open the PR:** Fill out `.github/pull_request_template.md` completely.
 
-Please open pull requests against:
+## Review & Engineering Rules
 
-```
-main
-```
-
-Never push directly to `main` or use `--force`.
-
-## Recommended branch names
-
-```
-fix/inline-comment-tls-protocols
-fix/sec-leading-dash-host
-docs/contributing-guidelines
-test/pqcignore-scope
-chore/beta-docs-ci-templates
-```
-
-## Pull request checklist
-
-Before opening a PR, please check:
-
-* [ ] The change has a clear purpose (one fix or topic per PR; link public issues with `Closes #N`)
-* [ ] Regression tests were added in `pqc-migration/scripts/selftest.py` (failing before the fix, passing after)
-* [ ] All 4 CI matrix jobs (`ubuntu-22.04` 3.8, `ubuntu-latest` 3.12, `windows-latest` 3.8, `windows-latest` 3.12) pass
-* [ ] Documentation was updated for user-facing changes
-* [ ] `README.md` and `RELEASE_NOTES.md` were updated if public behavior or release metadata changed
-* [ ] Benchmark numbers were not changed without fresh benchmark data
-* [ ] No new dependency was added (Python 3.8+ standard library only)
-* [ ] No secrets, private keys, or exploit details for unpatched security issues are included
-
-## Local commands
-
-```bash
-python pqc-migration/scripts/selftest.py    # Windows
-python3 pqc-migration/scripts/selftest.py   # macOS / Linux / WSL
-```
-
-Confirm the output ends with `All self-tests passed.` On WSL/Linux with OpenSSL 3.5+ on `PATH`, the 4 live `s_server` PQ handshake tests also run.
-
-## Contributor credit
-
-Contributors are credited in:
-
-* the original PR
-* `RELEASE_NOTES.md`
-* GitHub release notes
-
-When a PR is squashed, preserve contributor credit in the commit message when applicable:
-
-```
-Co-authored-by: Name <email@example.com>
-```
-
-## Adding or updating a scanner rule
-
-1. Add one entry to `RULES` in `pqc-migration/scripts/scan_repo.py` (keep regexes bounded to prevent ReDoS).
-2. Add **both** a positive test case (must match the new rule) and a negative test case (must not false-positive) in `pqc-migration/scripts/selftest.py`.
-3. Re-run `selftest.py` and verify there are no regressions on pinned benchmark repositories.
-
-## Benchmark discipline
-
-- **No tuning on benchmark repos**: Never tune scanner rules or thresholds to fit existing benchmark repositories. Rules must be motivated by general cryptographic patterns and verified with synthetic `selftest.py` cases.
-- **New benchmark repos**: Write and freeze the ground-truth expectations **before** running the scanner, and pin the repository to an explicit commit SHA.
-
-## Engineering rules
-
-- **Python 3.8+ standard library only**: Do not add third-party dependencies. Everything must work on Windows, macOS, and Linux.
-- **No custom cryptography**: Never implement custom cryptographic primitives or protocols. Recommend only maintained standard libraries and tools (OpenSSL 3.5+, Go `crypto/mlkem`, BoringSSL/AWS-LC, Bouncy Castle, liboqs).
-- **Accurate claims**: Never label a system "quantum-safe" unless both key exchange and signatures/certificates are post-quantum. Link a primary source and check date for any PQ ecosystem support claim.
-- **Security issues**: Do **not** file public issues for security vulnerabilities — report privately via [SECURITY.md](SECURITY.md).
-- **Release packages**: `.skill` archives are untracked in git (`.gitignore`) and rebuilt once at release time only, with SHA-256 hashes updated in `README.md` and `RELEASE_NOTES.md`.
-
-## Commit format
-
-```
-type(scope): short description (under 72 chars)
-
-Types: feat / fix / docs / test / chore / refactor / perf
-Scopes: scanner / tls / cli / skill / ci / docs / test / security
-```
+- **Passing checks does not mean approval:** Maintainers review the full diff (including tests and Markdown) and benchmark any change to `RULES` or `SKILL.md` themselves — **do not submit benchmark numbers**.
+- **AI-assisted PRs:** Must be disclosed in the PR template and include the local `python tools/check.py` output.
+- **Technical constraints:** Python 3.8+ standard library only (no third-party runtime or gate dependencies), no custom cryptography, and no unverified version claims (`last checked: unverified` or `last checked: <YYYY-MM-DD>, source: <URL>`).
+- **Windows & WSL:** Scripts and tests must pass on Windows, macOS, and Linux/WSL. On Windows without OpenSSL 3.5+, live TLS handshake tests skip; on WSL/Linux with OpenSSL 3.5+ on `PATH`, `selftest.py` runs the live `s_server` suite.
