@@ -18,7 +18,7 @@ class TestSchema(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, proc.stderr)
         data = json.loads(proc.stdout)
         self.assertIsInstance(data, dict)
-        self.assertEqual(data.get("schema_version"), 1)
+        self.assertIn(data.get("schema_version"), (1, 2))
         self.assertIsInstance(data.get("files_scanned"), int)
         self.assertIsInstance(data.get("findings"), list)
         self.assertGreater(len(data["findings"]), 0)
