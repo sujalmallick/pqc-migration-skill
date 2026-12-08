@@ -126,10 +126,17 @@ def check(host, port):
             info2 = parse_handshake(out2)
             if handshake_succeeded(info2):
                 info = info2
-                result["verdict"] = "CLASSICAL_ONLY"
-                result["notes"].append(
-                    f"Server does not accept {PQ_GROUP}; it negotiated {info.get('group', 'a classical group')}. "
-                    "Enable hybrid PQ key exchange (see references/replacements.md).")
+                grp = info.get("group", "")
+                if grp and "MLKEM" in grp.upper():
+                    result["verdict"] = "PQ_KEY_EXCHANGE_OK"
+                    result["notes"].append(
+                        f"Strict -groups {PQ_GROUP} probe failed, but default handshake negotiated {grp} "
+                        "(hybrid post-quantum).")
+                else:
+                    result["verdict"] = "CLASSICAL_ONLY"
+                    result["notes"].append(
+                        f"Server does not accept {PQ_GROUP}; it negotiated {grp or 'a classical group'}. "
+                        "Enable hybrid PQ key exchange (see references/replacements.md).")
             else:
                 result["verdict"], note = handshake_failure(rc2, out2)
                 result["notes"].append(note)

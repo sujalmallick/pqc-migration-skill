@@ -292,6 +292,7 @@ def main():
 
     for label, version, responses, expected in [
         ("PQ success", (3, 5, 0), [(0, SAMPLE_NEW)], "PQ_KEY_EXCHANGE_OK"),
+        ("PQ fallback success", (3, 5, 0), [(1, "unexpected eof while reading"), (0, SAMPLE_NEW)], "PQ_KEY_EXCHANGE_OK"),
         ("classical fallback", (3, 5, 0), [(1, "PQ group rejected"), (0, SAMPLE_OLD)], "CLASSICAL_ONLY"),
         ("older client success", (3, 0, 0), [(0, SAMPLE_OLD)], "UNTESTABLE_LOCALLY"),
         ("negotiated despite nonzero status", (3, 0, 0), [(1, SAMPLE_OLD)], "UNTESTABLE_LOCALLY"),
@@ -571,6 +572,91 @@ def main():
             and "Skipped 1 line(s) > 2000 chars" in p_ll_sum.stdout,
             f"json={sll} sum={p_ll_sum.stdout!r}",
         )
+
+    # ---- Issues #35, #36, #38, #8, #9: scanner rules, CLI flags, and installer gaps ----
+    with tempfile.TemporaryDirectory() as fix_dir:
+        with open(os.path.join(fix_dir, "tls_cap.go"), "w", encoding="utf-8") as f:
+            f.write('package p\nvar c = &tls.Config{MaxVersion: tls.VersionTLS12}\n')
+        with open(os.path.join(fix_dir, "kex.cs"), "w", encoding="utf-8") as f:
+            f.write("using System.Security.Cryptography;\nvar e = ECDiffieHellman.Create();\n")
+        for idx in range(10):
+            with open(os.path.join(fix_dir, f"rsa_{idx}.py"), "w", encoding="utf-8") as f:
+                f.write("from Crypto.PublicKey import RSA\nRSA.generate(2048)\n")
+        with open(os.path.join(fix_dir, "excluded.py"), "w", encoding="utf-8") as f:
+            f.write("RSA.generate(2048)\n")
+
+        p_fix = subprocess.run([sys.executable, scan_script, fix_dir, "--json"], capture_output=True, text=True)
+        d_fix = json.loads(p_fix.stdout) if p_fix.returncode == 0 else {}
+        by_file_rule = {(x["file"], x["rule"]): x["severity"] for x in d_fix.get("findings", [])}
+        check("Issue #35: Go MaxVersion TLS 1.2 hits tls-protocols (HIGH)",
+              by_file_rule.get(("tls_cap.go", "tls-protocols")) == "HIGH", str(by_file_rule))
+        check("Issue #36: .NET ECDiffieHellman hits kex-ecdh (HIGH), not ecc-keygen",
+              by_file_rule.get(("kex.cs", "kex-ecdh")) == "HIGH" and ("kex.cs", "ecc-keygen") not in by_file_rule,
+              str(by_file_rule))
+
+        p_full = subprocess.run([sys.executable, scan_script, fix_dir, "--full"], capture_output=True, text=True)
+        check("Issue #38: --full shows all >8 hits without truncation",
+              p_full.returncode == 0 and "rsa_9.py" in p_full.stdout and "... and " not in p_full.stdout,
+              p_full.stdout)
+
+        p_cap2 = subprocess.run([sys.executable, scan_script, fix_dir, "--full", "--max-per-rule", "2"],
+                                capture_output=True, text=True)
+        check("Issue #38: --max-per-rule 2 caps --full output",
+              p_cap2.returncode == 0 and "... and 9 more" in p_cap2.stdout, p_cap2.stdout)
+
+        for bad_n in ("0", "-1"):
+            p_bad = subprocess.run([sys.executable, scan_script, fix_dir, "--max-per-rule", bad_n],
+                                   capture_output=True, text=True)
+            check(f"Issue #8: --max-per-rule {bad_n} rejected (rc=2)",
+                  p_bad.returncode == 2 and "must be >= 1" in p_bad.stderr, f"rc={p_bad.returncode}")
+
+        p_exc = subprocess.run([sys.executable, scan_script, fix_dir, "--exclude", "excluded.py", "--json"],
+                               capture_output=True, text=True)
+        d_exc = json.loads(p_exc.stdout) if p_exc.returncode == 0 else {}
+        check("Issue #9: --exclude omits matching file",
+              not any(x["file"] == "excluded.py" for x in d_exc.get("findings", [])), str(d_exc.get("findings")))
+
+        p_fail_hi = subprocess.run([sys.executable, scan_script, fix_dir, "--fail-on", "HIGH"],
+                                   capture_output=True, text=True)
+        check("Issue #9: --fail-on HIGH exits 1 when HIGH findings exist", p_fail_hi.returncode == 1)
+
+        with open(os.path.join(fix_dir, ".pqcignore"), "w", encoding="utf-8") as f:
+            f.write("rsa_*.py # local ignore\n")
+        trusted_ig = os.path.join(fix_dir, "trusted.ignore")
+        with open(trusted_ig, "w", encoding="utf-8") as f:
+            f.write("excluded.py # trusted ignore\n")
+        p_tig = subprocess.run([sys.executable, scan_script, fix_dir, "--ignore-file", trusted_ig, "--json"],
+                               capture_output=True, text=True)
+        d_tig = json.loads(p_tig.stdout) if p_tig.returncode == 0 else {}
+        tig_files = {x["file"] for x in d_tig.get("findings", [])}
+        check("Issue #9: --ignore-file overrides repo-local .pqcignore",
+              "excluded.py" not in tig_files and "rsa_0.py" in tig_files and "pqcignore_source" not in d_tig,
+              f"files={len(tig_files)} src={d_tig.get('pqcignore_source')}")
+
+    install_script = os.path.join(skill_root, "scripts", "install_commands.py")
+    with tempfile.TemporaryDirectory() as inst_dir:
+        p_c1 = subprocess.run([sys.executable, install_script, "--agent", "codex", "--dest", inst_dir],
+                              capture_output=True, text=True)
+        codex_py = os.path.join(inst_dir, ".codex", "skills", "pqc-migration", "references", "lang", "python.md")
+        check("Issue #9: codex install copies references/lang/python.md",
+              p_c1.returncode == 0 and os.path.isfile(codex_py), p_c1.stdout + p_c1.stderr)
+
+        p_cl1 = subprocess.run([sys.executable, install_script, "--agent", "claude", "--dest", inst_dir],
+                               capture_output=True, text=True)
+        cl_scan = os.path.join(inst_dir, ".claude", "commands", "pqc-scan.md")
+        with open(cl_scan, "w", encoding="utf-8") as f:
+            f.write("CUSTOM")
+        p_skip = subprocess.run([sys.executable, install_script, "--agent", "claude", "--dest", inst_dir],
+                                capture_output=True, text=True)
+        with open(cl_scan, encoding="utf-8") as f:
+            kept_custom = f.read() == "CUSTOM"
+        p_force = subprocess.run([sys.executable, install_script, "--agent", "claude", "--dest", inst_dir, "--force"],
+                                 capture_output=True, text=True)
+        with open(cl_scan, encoding="utf-8") as f:
+            overwritten = f.read() != "CUSTOM"
+        check("Issue #9: install_commands.py skips existing without --force and overwrites with --force",
+              p_cl1.returncode == 0 and p_skip.returncode == 0 and kept_custom and p_force.returncode == 0 and overwritten,
+              f"kept={kept_custom} overwritten={overwritten}")
 
     print()
     if failures:

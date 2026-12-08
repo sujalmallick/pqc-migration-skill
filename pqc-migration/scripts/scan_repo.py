@@ -6,6 +6,7 @@ Heuristic, regex-based, stdlib only. Findings are LEADS for review, not proof.
 Usage:
     python scan_repo.py <repo_path> [--json] [--full] [--max-per-rule N]
                         [--fail-on LEVEL] [--exclude GLOB ...]
+                        [--ignore-file PATH]
 
 Severity reflects "harvest now, decrypt later" (HNDL) risk:
     HIGH   - key exchange / encryption: recorded traffic or data can be broken later
@@ -42,13 +43,13 @@ DOCKER_FILES = ["Dockerfile*", "docker-compose*.yml", "docker-compose*.yaml"]
 RULES = [
     # ---- Key exchange (HNDL: highest priority) ----
     ("kex-ecdh", "key-exchange", "HIGH",
-     r"\b(createECDH|createDiffieHellman|ECDH|X25519|x25519|dh\.generate_parameters|KeyAgreement\.getInstance)\b",
+     r"\b(createECDH|createDiffieHellman|ECDH|ECDiffieHellman|X25519|x25519|dh\.generate_parameters|KeyAgreement\.getInstance)\b",
      "Classical key agreement. Use a hybrid (X25519MLKEM768) or ML-KEM instead.", None),
     ("tls-groups", "key-exchange", "HIGH",
      r"(ssl_ecdh_curve|ssl_conf_command\s+Groups|SSLOpenSSLConfCmd\s+Groups|ecdhCurve|ecdh_curves|CurvePreferences|supported_groups|\bcurves\s+[A-Za-z0-9:_-]+)",
      "TLS group/curve config. Make sure X25519MLKEM768 is listed first (needs TLS 1.3 + OpenSSL 3.5+/BoringSSL/Go 1.24+).", None),
     ("tls-protocols", "key-exchange", "HIGH",
-     r"(ssl_protocols[^;\n]*|(min_?version|MinVersion|tls_minimum_protocol_version|minProtocolVersion|ssl-min-ver)[^\n]*TLS[^\n]*|ssl_min_version[^\n]*|nginx\.ingress\.kubernetes\.io/ssl-protocols[^\n]*|protocols\s+tls1\.[012]\b|TLSv1\.[012]\b|TLSv1_[012]\b|TLSv1\.2\b)",
+     r"(ssl_protocols[^;\n]*|(min_?version|MinVersion|MaxVersion|tls_minimum_protocol_version|minProtocolVersion|ssl-min-ver)[^\n]*TLS[^\n]*|ssl_min_version[^\n]*|nginx\.ingress\.kubernetes\.io/ssl-protocols[^\n]*|protocols\s+tls1\.[012]\b|TLSv1\.[012]\b|TLSv1_[012]\b|TLSv1\.2\b)",
      "TLS version config without TLS 1.3. Hybrid PQ key exchange only works on TLS 1.3: enable it.", None),
 
     ("tls-policy", "key-exchange", "LOW",
@@ -72,7 +73,7 @@ RULES = [
      r"(rsa\.generate_private_key|RSA\.generate|rsa\.GenerateKey|generateKeyPair(Sync)?\(\s*[\"']rsa|KeyPairGenerator\.getInstance\(\s*[\"']RSA|openssl\s+genrsa|-newkey\s+rsa|rsa:\d{3,4}|ssh-keygen[^\n]*-t\s+rsa|NodeRSA|node-rsa|RSA_generate_key|RSACryptoServiceProvider|RSA\.Create|openssl_pkey_new|OpenSSL::PKey::RSA|RsaPrivateKey::new|RsaKeyPairGenerator)",
      "RSA key generation. Inventory what the key protects and plan a PQ replacement (see references).", None),
     ("ecc-keygen", "key-generation", "MEDIUM",
-     r"(ec\.generate_private_key|ecdsa\.GenerateKey|elliptic\.P(256|384|521)|KeyPairGenerator\.getInstance\(\s*[\"']EC|ed25519\.GenerateKey|Ed25519PrivateKey|generateKeyPair(Sync)?\(\s*[\"'](ec|ed25519)|openssl\s+ecparam|ECDsa\.Create|ECDiffieHellman|p256::|p384::|SigningKey::random|ssh-keygen[^\n]*-t\s+(ecdsa|ed25519))",
+     r"(ec\.generate_private_key|ecdsa\.GenerateKey|elliptic\.P(256|384|521)|KeyPairGenerator\.getInstance\(\s*[\"']EC|ed25519\.GenerateKey|Ed25519PrivateKey|generateKeyPair(Sync)?\(\s*[\"'](ec|ed25519)|openssl\s+ecparam|ECDsa\.Create|p256::|p384::|SigningKey::random|ssh-keygen[^\n]*-t\s+(ecdsa|ed25519))",
      "Elliptic-curve keys are also broken by Shor's algorithm. Treat like RSA.", None),
 
     # ---- Signatures ----
@@ -450,13 +451,14 @@ def render_markdown(findings, files_scanned, max_per_rule, pqcignore_hits=None, 
         out.append(f"## [{first['severity']}] {rid} ({first['category']}): {len(items)} file(s)")
         out.append(f"_{first['note']}_")
         out.append("")
-        for it in items[:max_per_rule]:
+        shown = items if max_per_rule is None else items[:max_per_rule]
+        for it in shown:
             lines_list = it.get("lines") or [it["line"]]
             loc = f"{it['file']}:{','.join(str(x) for x in lines_list)}"
             cnt = f" (x{it['count']})" if it.get("count", 1) > 1 else ""
             out.append(f"- `{loc}` [{it['confidence']}/{it['path_type']}]{cnt}: `{it['snippet']}`")
-        if len(items) > max_per_rule:
-            out.append(f"- ... and {len(items) - max_per_rule} more (use --json for all)")
+        if max_per_rule is not None and len(items) > max_per_rule:
+            out.append(f"- ... and {len(items) - max_per_rule} more (use --full or --json for all)")
         out.append("")
     ignored = summarize_pqcignore(pqcignore_hits)
     if ignored or is_repo_local:
@@ -488,12 +490,16 @@ def main():
     ap.add_argument("repo", help="path to repository root")
     ap.add_argument("--json", action="store_true", help="output JSON instead of markdown")
     ap.add_argument("--full", action="store_true", help="show full per-rule file list in markdown")
-    ap.add_argument("--max-per-rule", type=int, default=8, help="hits shown per rule in --full markdown")
+    ap.add_argument("--max-per-rule", type=int, default=None,
+                    help="cap hits shown per rule in --full markdown (default: unlimited)")
     ap.add_argument("--exclude", action="append", default=[], help="glob to skip (repeatable)")
     ap.add_argument("--ignore-file", help="path to .pqcignore file (default: <repo>/.pqcignore)")
     ap.add_argument("--fail-on", choices=["HIGH", "MEDIUM", "LOW"],
                     help="exit 1 if any finding at or above this severity (for CI)")
     args = ap.parse_args()
+
+    if args.max_per_rule is not None and args.max_per_rule <= 0:
+        ap.error("--max-per-rule must be >= 1")
 
     root = os.path.abspath(args.repo)
     if not os.path.isdir(root):
