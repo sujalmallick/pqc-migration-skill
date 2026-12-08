@@ -1,41 +1,58 @@
-# Contributor Covenant Code of Conduct
+# Code of Conduct
 
-## Our Purpose
+## Our Commitment
 
-We are committed to making participation in `pqc-migration-skill` a welcoming, safe, equitable, and harassment-free experience for everyone, regardless of background or identity, including neurodiversity, caste, color, physical characteristics, socio-economic position, language, philosophy, or religion. Participation privileges are extended to everyone participating in good faith.
+We are committed to creating a welcoming, inclusive, and respectful community for all contributors and users of `pqc-migration-skill`, regardless of background, identity, experience, or perspective.
 
-## Encouraged Behaviors
+## Our Standards
 
-Participants agree to behave mindfully and act in ways that center shared community values, including:
+Examples of behavior that contributes to a positive environment:
 
-- Respecting the purpose of the community, its activities, and its ways of gathering.
-- Engaging kindly and honestly with others.
-- Respecting different viewpoints and experiences.
-- Taking responsibility for actions and contributions.
-- Gracefully giving and accepting constructive feedback.
-- Committing to repairing harm when it occurs.
-- Promoting and sustaining the well-being of the community.
+- Using welcoming and inclusive language
+- Being respectful of differing opinions and experiences
+- Accepting constructive criticism gracefully
+- Focusing on what is best for the community
+- Showing empathy toward other community members
+- Crediting contributors appropriately
 
-## Restricted Behaviors
+Examples of unacceptable behavior:
 
-Instances, threats, or promotion of the following behaviors are violations of this Code of Conduct:
+- Harassment, discrimination, or hate speech
+- Personal attacks or trolling
+- Publishing private information without consent
+- Sexually explicit or violent content
+- Deliberate disruption of community spaces
+- Spam or low-effort contributions
 
-- **Harassment:** Violating explicitly expressed boundaries or engaging in unnecessary personal attention after a clear request to stop.
-- **Character attacks:** Making insulting, demeaning, or pejorative comments directed at a community member or group.
-- **Stereotyping or discrimination:** Characterizing anyone's personality or behavior based on immutable identities or traits.
-- **Sexualization:** Behaving in a way that is inappropriately intimate given the context or purpose of the community.
-- **Violating confidentiality:** Sharing or acting on someone's personal or private information without permission.
-- **Endangerment:** Causing, encouraging, or threatening violence or other harm toward any person or group.
-- **Other restrictions:** Impersonation or evading enforcement, failing to credit sources, sharing unauthorized promotional/commercial materials, and irresponsible communication regarding restricted behaviors.
+## Enforcement
 
-## Reporting an Issue
+Community members who violate this code of conduct may be subject to:
 
-If you experience or witness unacceptable behavior, or have any other concerns, please report it promptly to `[ALIAS EMAIL]` or through GitHub private reporting (**Security → Advisories → Report a vulnerability**) on this repository so it can be handled confidentially.
+- A warning from maintainers
+- Temporary or permanent ban from community spaces
+- Removal of contributions
 
-All reports will be reviewed seriously, investigated thoroughly, and handled with safety, fairness, and confidentiality in mind.
+## Reporting
+
+If you witness or experience a violation of this code of conduct, please report it confidentially through GitHub private reporting (**Security → Advisories → Report a vulnerability**) on this repository with:
+
+- Description of the incident
+- Who was involved
+- When it occurred
+- Any relevant links or context
+
+All reports will be reviewed confidentially. We do not tolerate retaliation against reporters.
+
+## Scope
+
+This code of conduct applies to:
+
+- GitHub issues and pull requests
+- GitHub Discussions
+- Community chats and forums
+- Project documentation and comments
+- In-person events and meetings related to the project
 
 ## Attribution
 
-This Code of Conduct is adapted from the Contributor Covenant, version 3.0, permanently available at <https://www.contributor-covenant.org/version/3/0/>.
-
-Contributor Covenant is stewarded by the Organization for Ethical Source and licensed under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
+This code of conduct is adapted from the [Contributor Covenant](https://www.contributor-covenant.org/), version 2.1.

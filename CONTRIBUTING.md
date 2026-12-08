@@ -2,7 +2,7 @@
 
 Thank you for contributing. Please follow this workflow:
 
-1. **Fork and branch:** Fork the repo and branch from `main` (never push directly to `main`).
+1. **Fork and branch:** Fork the repo and branch from `develop` — open all contributor pull requests against `develop` (never push directly to `develop` or `main`; `develop` is merged into `main` for releases).
 2. **Run local checks:** Run `python tools/check.py` (or `python3 tools/check.py`) locally and fix all failures before pushing.
    - Optional pre-push hook: `python tools/install_hooks.py` installs a hook that runs `python tools/check.py --fast`.
 3. **Add tests:** Every new scanner rule requires a `RULES` entry plus both `tests/fixtures/rules/<id>/pos/*` and `tests/fixtures/rules/<id>/neg/*` fixtures.
