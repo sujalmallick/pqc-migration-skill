@@ -42,7 +42,7 @@ jobs:
           if not author or author.lower() in MAINTAINERS or user_type == "Bot" or author.endswith("[bot]"):
               raise SystemExit(0)
 
-          is_first_time = pr.get("author_association") == "FIRST_TIME_CONTRIBUTOR"
+          is_first_time = pr.get("author_association") in {"FIRST_TIME_CONTRIBUTOR", "NONE"}
           if not is_first_time:
               raise SystemExit(0)
 
