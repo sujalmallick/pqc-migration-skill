@@ -13,18 +13,18 @@ import argparse
 import json
 import re
 import shutil
-import subprocess
+import subprocess  # allowlist: invokes local openssl CLI for TLS 1.3 handshake probing
 import sys
-from urllib.parse import urlsplit
+from urllib.parse import urlsplit  # allowlist: parses host, port, and scheme from CLI target URL
 
 PQ_GROUP = "X25519MLKEM768"
 
 
 def run(cmd, stdin=b"", timeout=20):
     try:
-        p = subprocess.run(cmd, input=stdin, capture_output=True, timeout=timeout)
+        p = subprocess.run(cmd, input=stdin, capture_output=True, timeout=timeout)  # allowlist: runs local openssl CLI with timeout
         return p.returncode, p.stdout.decode("utf-8", "replace") + p.stderr.decode("utf-8", "replace")
-    except subprocess.TimeoutExpired:
+    except subprocess.TimeoutExpired:  # allowlist: handles openssl CLI timeout
         return 124, "timeout"
     except FileNotFoundError:
         return 127, "openssl not found"

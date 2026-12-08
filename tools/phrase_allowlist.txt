@@ -1,0 +1,7 @@
+# Allowlisted occurrences of banned phrases in documentation.
+# Format: <relpath> | <exact-substring> # <reason>
+README.md | **Overclaim** ("quantum-safe") # explains why agents must not overclaim
+README.md | DrCintas/quantum-safe # upstream benchmark repository name
+pqc-migration/SKILL.md | PQC, quantum-safe, quantum-resistant # user prompt trigger keyword in description
+pqc-migration/SKILL.md | don't claim a site is "quantum-safe" # explicit anti-overclaim instruction
+pqc-migration/references/agent-setup.md | For post-quantum / RSA / "quantum-safe" questions # instruction snippet for AGENTS.md
