@@ -165,6 +165,12 @@ Antigravity `/pqc-migration` has been live-tested in the global picker; other CL
 
 ---
 
+## Contributing
+
+Fork the repository, branch from **`develop`**, and open all pull requests against **`develop`** (not `main`; `develop` is promoted to `main` for releases). Run `python tools/check.py` locally before pushing and see [CONTRIBUTING.md](CONTRIBUTING.md) for the full checklist.
+
+---
+
 ## License
 
 MIT License — see [LICENSE](LICENSE).
