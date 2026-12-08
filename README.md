@@ -92,7 +92,7 @@ Slash commands and agent configurations are **docs-verified, not live-tested** i
 | **Claude Code** | `.claude/commands/*.md` | Yes (`code.claude.com`) | No | `disable-model-invocation: true` in `SKILL.md` |
 | **Codex CLI** | `.codex/skills/pqc-migration/` | Yes (Codex docs) | No | `allow_implicit_invocation: false` in `agents/openai.yaml` |
 | **Gemini CLI** | `.gemini/commands/pqc/*.toml` | Yes (`geminicli.com`) | No | Never installs into `.gemini/skills/` |
-| **Antigravity** | `.agent/workflows/*.md` | Path verified (`migrate-workflows`) | No | Uses plain prose (arg interpolation unverified) |
+| **Antigravity** | `.agents/skills/pqc-migration/` / `~/.gemini/config/skills/pqc-migration/` | Yes (`agy-customizations` / `migrate-workflows`) | Yes (`/pqc-migration`) | Full skill install (`SKILL.md`, `references/`, `scripts/`) |
 | **Cursor** | `.cursor/commands/*.md` | Yes (Cursor docs) | No | Command files only |
 | **GitHub Copilot** | `.github/prompts/*.prompt.md` | Project path yes | No | Global IDE profile path unverified |
 | **Windsurf** | `.windsurf/workflows/*.md` | Project path yes | No | Global path unverified |

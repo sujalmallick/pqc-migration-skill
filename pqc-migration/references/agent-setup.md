@@ -17,7 +17,7 @@ locations (they differ by agent and version: confirm in your agent's docs):
 | Agent | Project folder | Global folder |
 |---|---|---|
 | Claude Code | `.claude/skills/` | `~/.claude/skills/` |
-| Antigravity | `.agent/skills/` | `~/.gemini/antigravity/skills/` |
+| Antigravity | `.agents/skills/pqc-migration/` (or `.agent/skills/`) | `~/.gemini/config/skills/pqc-migration/` (legacy: `~/.gemini/antigravity/skills/`) |
 | Gemini CLI | `.gemini/skills/` or `.agents/skills/` | `~/.gemini/skills/` |
 | Codex | `.codex/skills/` or `.agents/skills/` | `~/.codex/skills/` |
 | Cursor | `.cursor/skills/` or `.agents/skills/` | `~/.cursor/skills/` |
@@ -59,7 +59,7 @@ conversation matching. Pre-built slash commands live in `commands/` and delegate
 | **Claude Code** | `/pqc-scan`, `/pqc-tls`, `/pqc-expand` | `.claude/commands/` / `~/.claude/commands/` | Command files only + `disable-model-invocation: true` in `SKILL.md` | Format verified (`code.claude.com`); not live-invoked |
 | **Codex CLI** | `$pqc-migration` (or `/skills`) | `.codex/skills/pqc-migration/` / `~/.codex/skills/pqc-migration/` | `agents/openai.yaml` `allow_implicit_invocation: false` | Policy verified (OpenAI Codex docs); not live-invoked |
 | **Gemini CLI** | `/pqc:scan`, `/pqc:tls`, `/pqc:expand` | `.gemini/commands/pqc/` / `~/.gemini/commands/pqc/` | `.toml` command files only (no auto-activating skill) | Format verified (`geminicli.com`); not live-invoked |
-| **Antigravity** | `/pqc-scan`, `/pqc-tls`, `/pqc-expand` | `.agent/workflows/` / `~/.gemini/config/global_workflows/` | `.agent/workflows/*.md` files only | Path verified in local `migrate-workflows` skill; arg interpolation unverified |
+| **Antigravity** | `/pqc-migration` | `.agents/skills/pqc-migration/` / `~/.gemini/config/skills/pqc-migration/` | Full skill bundle (`install_commands.py --agent antigravity --global`); legacy `global_workflows/` is deprecated | Auto + `/pqc-migration` |
 | **Cursor** | `/pqc-scan`, `/pqc-tls`, `/pqc-expand` | `.cursor/commands/` / `~/.cursor/commands/` | Command files only + `disable-model-invocation: true` in `SKILL.md` | Format verified (Cursor docs); not live-invoked |
 | **GitHub Copilot (VS Code)** | `/pqc-scan`, `/pqc-tls`, `/pqc-expand` | `.github/prompts/*.prompt.md` / IDE profile | `.prompt.md` files only (skills auto-discover; prompts are manual `/`) | Project format verified (GitHub Docs); global IDE path unverified |
 | **Windsurf** | `/pqc-scan`, `/pqc-tls`, `/pqc-expand` | `.windsurf/workflows/` / `~/.codeium/windsurf/global_workflows/` | `.windsurf/workflows/*.md` files only | Project format verified (Windsurf docs); global path unverified |

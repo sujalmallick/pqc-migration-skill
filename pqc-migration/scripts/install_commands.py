@@ -32,9 +32,9 @@ AGENT_SPECS = {
         "global_rel": os.path.join(".gemini", "commands", "pqc"),
     },
     "antigravity": {
-        "src": os.path.join(COMMANDS_DIR, "antigravity"),
-        "project_rel": os.path.join(".agent", "workflows"),
-        "global_rel": os.path.join(".gemini", "config", "global_workflows"),
+        "mode": "skill",
+        "project_rel": os.path.join(".agents", "skills", "pqc-migration"),
+        "global_rel": os.path.join(".gemini", "config", "skills", "pqc-migration"),
     },
     "cursor": {
         "src": os.path.join(COMMANDS_DIR, "cursor"),
@@ -93,7 +93,10 @@ def install_for_agent(agent, dest_root, use_global, dry_run, force):
     target_dir = os.path.join(base, rel)
 
     if spec.get("mode") == "skill":
-        for sub in ("SKILL.md", os.path.join("agents", "openai.yaml")):
+        top_files = ["SKILL.md"]
+        if agent == "codex":
+            top_files.append(os.path.join("agents", "openai.yaml"))
+        for sub in top_files:
             copy_file(os.path.join(SKILL_ROOT, sub), os.path.join(target_dir, sub), dry_run, force)
         for folder in ("references", "scripts"):
             src_sub = os.path.join(SKILL_ROOT, folder)

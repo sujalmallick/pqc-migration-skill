@@ -404,9 +404,21 @@ def main():
             [sys.executable, inst_script, "--agent", "all", "--dest", tmpdest, "--dry-run"],
             capture_output=True, text=True,
         )
-        expected_dirs = [".claude", ".codex", ".gemini", ".agent", ".cursor", ".github", ".windsurf", ".clinerules", ".roo", ".opencode"]
+        expected_dirs = [".claude", ".codex", ".gemini", ".agents", ".cursor", ".github", ".windsurf", ".clinerules", ".roo", ".opencode"]
         dry_ok = res.returncode == 0 and all(d in res.stdout for d in expected_dirs)
         check("install_commands.py --dry-run works for all 10 agents", dry_ok, res.stdout + res.stderr)
+
+        agy_res = subprocess.run(
+            [sys.executable, inst_script, "--agent", "antigravity", "--dest", tmpdest],
+            capture_output=True, text=True,
+        )
+        agy_ok = (
+            agy_res.returncode == 0
+            and os.path.isfile(os.path.join(tmpdest, ".agents", "skills", "pqc-migration", "SKILL.md"))
+            and os.path.isfile(os.path.join(tmpdest, ".agents", "skills", "pqc-migration", "scripts", "scan_repo.py"))
+            and os.path.isfile(os.path.join(tmpdest, ".agents", "skills", "pqc-migration", "references", "lang", "go.md"))
+        )
+        check("install_commands.py --agent antigravity installs full skill bundle to .agents/skills/pqc-migration", agy_ok, agy_res.stdout)
 
         codex_res = subprocess.run(  # allowlist: selftest harness runs local CLI scripts and loopback fixtures
             [sys.executable, inst_script, "--agent", "codex", "--dest", tmpdest, "--dry-run"],
