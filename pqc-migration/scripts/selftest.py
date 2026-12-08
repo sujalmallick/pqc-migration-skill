@@ -408,7 +408,7 @@ def main():
         dry_ok = res.returncode == 0 and all(d in res.stdout for d in expected_dirs)
         check("install_commands.py --dry-run works for all 10 agents", dry_ok, res.stdout + res.stderr)
 
-        agy_res = subprocess.run(
+        agy_res = subprocess.run(  # allowlist: selftest harness runs local CLI scripts and loopback fixtures
             [sys.executable, inst_script, "--agent", "antigravity", "--dest", tmpdest],
             capture_output=True, text=True,
         )
