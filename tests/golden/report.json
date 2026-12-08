@@ -1,0 +1,81 @@
+{
+  "schema_version": 1,
+  "files_scanned": 4,
+  "findings": [
+    {
+      "rule": "kex-ecdh",
+      "category": "key-exchange",
+      "severity": "HIGH",
+      "confidence": "high",
+      "path_type": "infra",
+      "file": "nginx.conf",
+      "line": 2,
+      "lines": [
+        2
+      ],
+      "count": 1,
+      "snippet": "ssl_ecdh_curve X25519;",
+      "note": "Classical key agreement. Use a hybrid (X25519MLKEM768) or ML-KEM instead."
+    },
+    {
+      "rule": "tls-groups",
+      "category": "key-exchange",
+      "severity": "HIGH",
+      "confidence": "high",
+      "path_type": "infra",
+      "file": "nginx.conf",
+      "line": 2,
+      "lines": [
+        2
+      ],
+      "count": 1,
+      "snippet": "ssl_ecdh_curve X25519;",
+      "note": "TLS group/curve config. Make sure X25519MLKEM768 is listed first (needs TLS 1.3 + OpenSSL 3.5+/BoringSSL/Go 1.24+)."
+    },
+    {
+      "rule": "tls-protocols",
+      "category": "key-exchange",
+      "severity": "HIGH",
+      "confidence": "high",
+      "path_type": "infra",
+      "file": "nginx.conf",
+      "line": 1,
+      "lines": [
+        1
+      ],
+      "count": 1,
+      "snippet": "ssl_protocols TLSv1.2;",
+      "note": "TLS version config without TLS 1.3. Hybrid PQ key exchange only works on TLS 1.3: enable it."
+    },
+    {
+      "rule": "jwt-sig",
+      "category": "signature",
+      "severity": "MEDIUM",
+      "confidence": "high",
+      "path_type": "src",
+      "file": "jwt.js",
+      "line": 1,
+      "lines": [
+        1
+      ],
+      "count": 1,
+      "snippet": "jwt.sign(p, k, { algorithm: 'RS256' });",
+      "note": "JWT/JOSE signature algorithm. Short-lived auth tokens: lower urgency. Keep the algorithm configurable."
+    },
+    {
+      "rule": "rsa-keygen",
+      "category": "key-generation",
+      "severity": "MEDIUM",
+      "confidence": "high",
+      "path_type": "src",
+      "file": "app.go",
+      "line": 3,
+      "lines": [
+        3
+      ],
+      "count": 1,
+      "snippet": "rsa.GenerateKey(nil, 2048)",
+      "note": "RSA key generation. Inventory what the key protects and plan a PQ replacement (see references)."
+    }
+  ]
+}

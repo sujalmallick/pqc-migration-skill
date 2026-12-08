@@ -1,0 +1,11 @@
+# PQC readiness scan
+
+Files scanned: 4  |  Unique findings: 5  |  HIGH: 3  MEDIUM: 2  LOW: 0  INFO: 0
+
+- **[HIGH] kex-ecdh** (infra:1): `nginx.conf:2`
+- **[HIGH] tls-groups** (infra:1): `nginx.conf:2`
+- **[HIGH] tls-protocols** (infra:1): `nginx.conf:1`
+- **[MEDIUM] jwt-sig** (src:1): `jwt.js:1`
+- **[MEDIUM] rsa-keygen** (src:1): `app.go:3`
+
+_Heuristic scan: review each hit in context before acting._
