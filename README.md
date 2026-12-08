@@ -5,7 +5,7 @@
   <p>A Python 3.8+ standard-library-only Agent Skill that scans repositories for RSA, ECC, DH, and Ed25519 usages, probes live TLS 1.3 endpoints for <code>X25519MLKEM768</code>, and produces a prioritized migration plan.</p>
   <p>
     <a href="https://github.com/sujalmallick/pqc-migration-skill"><img src="https://img.shields.io/badge/Python-3.8%2B%20(stdlib%20only)-3776AB?logo=python&logoColor=white" alt="Python 3.8+" /></a>
-    <a href="pqc-migration/SKILL.md"><img src="https://img.shields.io/badge/Manual--Only-Slash%20Commands-818CF8" alt="Manual-Only Slash Commands" /></a>
+    <a href="pqc-migration/SKILL.md"><img src="https://img.shields.io/badge/Agent%20Skills-Spec%20%2B%20Slash%20Commands-818CF8" alt="Agent Skills Spec and Slash Commands" /></a>
     <a href="pqc-migration/scripts/selftest.py"><img src="https://img.shields.io/badge/Self--Tests-Passing-22C55E" alt="Self-Tests" /></a>
     <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue" alt="MIT License" /></a>
   </p>
@@ -43,9 +43,9 @@ Generic coding agents asked to audit a repository for post-quantum readiness oft
 git clone https://github.com/sujalmallick/pqc-migration-skill.git
 ```
 
-### 2. Use with `/` Commands (Manual-Only)
+### 2. Use with `/` Commands or Skill Discovery
 
-`pqc-migration` sets `disable-model-invocation: true` in [SKILL.md](pqc-migration/SKILL.md) and `allow_implicit_invocation: false` in [agents/openai.yaml](pqc-migration/agents/openai.yaml) so it runs only when explicitly invoked.
+[SKILL.md](pqc-migration/SKILL.md) uses Agent Skills spec frontmatter for skill discovery and `/pqc-migration`, while [commands/claude/](pqc-migration/commands/claude/) (`disable-model-invocation: true`, `argument-hint`) and [agents/openai.yaml](pqc-migration/agents/openai.yaml) (`allow_implicit_invocation: false`) keep those CLI command copies manual-only.
 
 ```bash
 # Preview installation (never overwrites without --force)
@@ -85,13 +85,13 @@ TLS connection/DNS errors, timeouts and other inconclusive probes report `ERROR`
 
 ---
 
-## Agent Support: Docs-Verified, Not Live-Tested
+## Agent Support
 
-Slash commands and agent configurations are **docs-verified, not live-tested** in external agent CLIs:
+Antigravity `/pqc-migration` has been live-tested in the global picker; other CLI slash commands and agent configurations remain **docs-verified, not live-tested**:
 
 | Agent | Format & Project Path | Docs-Verified | Live-Tested | Notes |
 | :--- | :--- | :--- | :--- | :--- |
-| **Claude Code** | `.claude/commands/*.md` | Yes (`code.claude.com`) | No | `disable-model-invocation: true` in `SKILL.md` |
+| **Claude Code** | `.claude/commands/*.md` | Yes (`code.claude.com`) | No | `disable-model-invocation: true` in `commands/claude/*.md` |
 | **Codex CLI** | `.codex/skills/pqc-migration/` | Yes (Codex docs) | No | `allow_implicit_invocation: false` in `agents/openai.yaml` |
 | **Gemini CLI** | `.gemini/commands/pqc/*.toml` | Yes (`geminicli.com`) | No | Never installs into `.gemini/skills/` |
 | **Antigravity** | `.agents/skills/pqc-migration/` / `~/.gemini/config/skills/pqc-migration/` | Yes (`agy-customizations` / `migrate-workflows`) | Yes (`/pqc-migration`) | Full skill install (`SKILL.md`, `references/`, `scripts/`) |
