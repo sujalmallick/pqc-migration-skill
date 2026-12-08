@@ -1,8 +1,8 @@
 <div align="center">
-  <img src="./assets/pqc-logo.png" alt="PQC Migration Skill Logo" width="108" height="108" />
+  <img src="./assets/pqc-logo.png" alt="pqc-migration — Post-Quantum Cryptography (PQC) Audit and Migration Skill Logo" width="108" height="108" />
   <h1>pqc-migration</h1>
-  <p><strong>Post-Quantum Cryptography Audit &amp; Migration Skill for Coding Agents</strong></p>
-  <p>A Python 3.8+ standard-library-only Agent Skill that scans repositories for RSA, ECC, DH, and Ed25519 usages, probes live TLS 1.3 endpoints for <code>X25519MLKEM768</code>, and produces a prioritized migration plan.</p>
+  <p><strong>Post-Quantum Cryptography (PQC) Audit &amp; Migration Skill for AI Coding Agents</strong></p>
+  <p>A zero-dependency Python 3.8+ Agent Skill that scans repositories for quantum-vulnerable cryptography (RSA, ECDSA, ECDH, DH, Ed25519), probes live TLS 1.3 endpoints for hybrid <code>X25519MLKEM768</code>, and generates prioritized NIST FIPS 203/204/205 (<code>ML-KEM</code>, <code>ML-DSA</code>, <code>SLH-DSA</code>) migration plans.</p>
   <p>
     <a href="https://github.com/sujalmallick/pqc-migration-skill"><img src="https://img.shields.io/badge/Python-3.8%2B%20(stdlib%20only)-3776AB?logo=python&logoColor=white" alt="Python 3.8+" /></a>
     <a href="pqc-migration/SKILL.md"><img src="https://img.shields.io/badge/Agent%20Skills-Spec%20%2B%20Slash%20Commands-818CF8" alt="Agent Skills Spec and Slash Commands" /></a>

@@ -1,0 +1,105 @@
+name: First-Time Contributor PR Bot
+
+on:
+  pull_request_target:
+    types: [opened, reopened, synchronize]
+
+permissions:
+  contents: read
+  issues: write
+  pull-requests: write
+
+jobs:
+  pr-bot:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Welcome first-time contributors and check PR hygiene
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          MAINTAINER_LOGINS: "sujalmallick"
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import re
+          import urllib.error
+          import urllib.request
+
+          TOKEN = os.environ["GITHUB_TOKEN"]
+          REPO = os.environ["GITHUB_REPOSITORY"]
+          MAINTAINERS = {u.strip().lower() for u in os.environ["MAINTAINER_LOGINS"].split(",") if u.strip()}
+          MARKER = "<!-- pqc-pr-bot -->"
+
+          with open(os.environ["GITHUB_EVENT_PATH"], encoding="utf-8") as f:
+              event = json.load(f)
+
+          pr = event.get("pull_request") or {}
+          if not pr:
+              raise SystemExit(0)
+
+          author = (pr.get("user") or {}).get("login", "")
+          user_type = (pr.get("user") or {}).get("type", "")
+          if not author or author.lower() in MAINTAINERS or user_type == "Bot" or author.endswith("[bot]"):
+              raise SystemExit(0)
+
+          is_first_time = pr.get("author_association") == "FIRST_TIME_CONTRIBUTOR"
+          if not is_first_time:
+              raise SystemExit(0)
+
+          number = pr["number"]
+          body = pr.get("body") or ""
+
+          def api(method, path, payload=None):
+              url = f"https://api.github.com{path}"
+              data = json.dumps(payload).encode("utf-8") if payload is not None else None
+              req = urllib.request.Request(
+                  url,
+                  data=data,
+                  method=method,
+                  headers={
+                      "Authorization": f"Bearer {TOKEN}",
+                      "Accept": "application/vnd.github+json",
+                      "X-GitHub-Api-Version": "2022-11-28",
+                      "Content-Type": "application/json",
+                  },
+              )
+              try:
+                  with urllib.request.urlopen(req, timeout=20) as resp:
+                      raw = resp.read().decode("utf-8")
+                      return json.loads(raw) if raw else {}
+              except urllib.error.HTTPError as exc:
+                  raise RuntimeError(f"GitHub API {method} {path} failed ({exc.code}): {exc.read().decode('utf-8', 'replace')}")
+
+          files = api("GET", f"/repos/{REPO}/pulls/{number}/files?per_page=100")
+          changed_paths = [f["filename"] for f in files]
+
+          has_issue = bool(re.search(r"(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s+#\d+", body, re.I))
+          scripts_touched = any(p.startswith("pqc-migration/scripts/") for p in changed_paths)
+          tests_touched = any(
+              p.startswith("tests/") or p == "pqc-migration/scripts/selftest.py"
+              for p in changed_paths
+          )
+
+          checks = [
+              f"- {'✅' if has_issue else '⚠️'} **Linked issue:** "
+              + ("Found `Closes/Fixes #<id>` reference." if has_issue else "Please link the issue in the PR description (e.g. `Closes #123`)."),
+              f"- {'✅' if (not scripts_touched or tests_touched) else '⚠️'} **Tests:** "
+              + ("Test coverage updated." if tests_touched else ("No script changes detected." if not scripts_touched else "Script changes should include positive and negative tests in `selftest.py` or `tests/`.")),
+              "- ⏳ **CI Gate:** A maintainer will approve the GitHub Actions run (`python tools/check.py --ci`) shortly. Make sure `python tools/check.py` passes locally too.",
+          ]
+
+          msg = (
+              f"{MARKER}\n"
+              f"Welcome and thanks for your first contribution, @{author}! 🎉\n\n"
+              "### Automated Pre-Check\n"
+              + "\n".join(checks)
+              + "\n\nPlease address any `⚠️` items above—once CI is green, a maintainer will review your PR."
+          )
+
+          existing = api("GET", f"/repos/{REPO}/issues/{number}/comments?per_page=100")
+          bot_comment = next((c for c in existing if MARKER in (c.get("body") or "")), None)
+          if bot_comment:
+              api("PATCH", f"/repos/{REPO}/issues/comments/{bot_comment['id']}", {"body": msg})
+          else:
+              api("POST", f"/repos/{REPO}/issues/{number}/comments", {"body": msg})
+          PY
