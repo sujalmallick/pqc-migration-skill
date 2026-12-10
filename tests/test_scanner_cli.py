@@ -189,6 +189,34 @@ class TestScannerCLI(unittest.TestCase):
                     self.assertNotIn(secret, r.stdout)
                 self.assertIn("[REDACTED]", r.stdout)
 
+    def test_gitignore_negation_and_nested_gitignore(self):
+        with tempfile.TemporaryDirectory() as d:
+            os.makedirs(os.path.join(d, "sub"), exist_ok=True)
+            os.makedirs(os.path.join(d, "other"), exist_ok=True)
+            with open(os.path.join(d, ".gitignore"), "w", encoding="utf-8") as fh:
+                fh.write("*.pem\n!keep.pem\n")
+            with open(os.path.join(d, "keep.pem"), "w", encoding="utf-8") as fh:
+                fh.write("-----BEGIN RSA PRIVATE KEY-----\n")
+            with open(os.path.join(d, "drop.pem"), "w", encoding="utf-8") as fh:
+                fh.write("-----BEGIN RSA PRIVATE KEY-----\n")
+            with open(os.path.join(d, "sub", ".gitignore"), "w", encoding="utf-8") as fh:
+                fh.write("ignored_nested.py\n!sub_keep.pem\n")
+            with open(os.path.join(d, "sub", "ignored_nested.py"), "w", encoding="utf-8") as fh:
+                fh.write("rsa.generate_private_key()\n")
+            with open(os.path.join(d, "sub", "sub_keep.pem"), "w", encoding="utf-8") as fh:
+                fh.write("-----BEGIN RSA PRIVATE KEY-----\n")
+            with open(os.path.join(d, "other", "ignored_nested.py"), "w", encoding="utf-8") as fh:
+                fh.write("rsa.generate_private_key()\n")
+
+            r = self._run(d, "--json")
+            self.assertEqual(r.returncode, 0, r.stderr)
+            files = {f["file"] for f in json.loads(r.stdout)["findings"]}
+            self.assertIn("keep.pem", files)
+            self.assertIn("sub/sub_keep.pem", files)
+            self.assertIn("other/ignored_nested.py", files)
+            self.assertNotIn("drop.pem", files)
+            self.assertNotIn("sub/ignored_nested.py", files)
+
 
 if __name__ == "__main__":
     unittest.main()
