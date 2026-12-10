@@ -359,7 +359,7 @@ def main():
             closed_port.bind(("127.0.0.1", 0))
             port = closed_port.getsockname()[1]
             proc = subprocess.run(  # allowlist: selftest harness runs local CLI scripts and loopback fixtures
-                [sys.executable, os.path.join(HERE, "check_tls.py"), f"127.0.0.1:{port}", "--json"],
+                [sys.executable, os.path.join(HERE, "check_tls.py"), f"127.0.0.1:{port}", "--allow-private", "--json"],
                 capture_output=True, text=True, timeout=45)
             result = json.loads(proc.stdout)
             check("TLS CLI: non-listening loopback port is ERROR",

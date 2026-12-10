@@ -1,3 +1,4 @@
+import io
 import os
 import shutil
 import sys
@@ -67,9 +68,62 @@ class TestCheckTLS(unittest.TestCase):
         self.assertEqual(check_tls.parse_target("example.com:8443"), ("example.com", 8443))
         self.assertEqual(check_tls.parse_target("https://example.com:8443/a?b=1"), ("example.com", 8443))
         self.assertEqual(check_tls.parse_target("[::1]:8443"), ("::1", 8443))
-        for bad in ("", "example.com:0", "example.com:70000", "example.com:abc", "::1", "-help"):
+        self.assertEqual(check_tls.parse_target("[fe80::1%eth0]:8443"), ("fe80::1%eth0", 8443))
+        for bad in (
+            "",
+            "example.com:0",
+            "example.com:70000",
+            "example.com:abc",
+            "::1",
+            "-help",
+            "example.com;id",
+            "$(id).example.com",
+            "`id`.example.com",
+            "example.com|cat",
+            "example.com&whoami",
+        ):
             with self.assertRaises(ValueError):
                 check_tls.parse_target(bad)
+
+    def test_private_target_detection(self):
+        for priv in (
+            "127.0.0.1",
+            "10.0.0.1",
+            "172.16.0.1",
+            "192.168.1.1",
+            "169.254.169.254",
+            "::1",
+            "fc00::1",
+            "fd12:3456::1",
+            "fe80::1",
+            "fe80::1%eth0",
+            "localhost",
+        ):
+            self.assertTrue(check_tls.is_private_target(priv), f"expected private: {priv}")
+        for pub in ("8.8.8.8", "1.1.1.1", "2001:4860:4860::8888", "example.com"):
+            self.assertFalse(check_tls.is_private_target(pub), f"expected public: {pub}")
+
+    def test_cli_allow_private_guard(self):
+        stderr = io.StringIO()
+        with mock.patch.object(sys, "argv", ["check_tls.py", "127.0.0.1:8443"]):
+            with mock.patch.object(sys, "stderr", stderr):
+                with mock.patch.object(check_tls, "check") as mock_check:
+                    rc = check_tls.main()
+        self.assertEqual(rc, 2)
+        self.assertIn("--allow-private", stderr.getvalue())
+        mock_check.assert_not_called()
+
+        stderr = io.StringIO()
+        stdout = io.StringIO()
+        fake_res = {"host": "127.0.0.1", "port": 8443, "verdict": "PQ_KEY_EXCHANGE_OK", "notes": []}
+        with mock.patch.object(sys, "argv", ["check_tls.py", "127.0.0.1:8443", "--allow-private", "--json"]):
+            with mock.patch.object(sys, "stderr", stderr):
+                with mock.patch.object(sys, "stdout", stdout):
+                    with mock.patch.object(check_tls, "check", return_value=fake_res) as mock_check:
+                        rc = check_tls.main()
+        self.assertEqual(rc, 0)
+        self.assertIn("warning:", stderr.getvalue().lower())
+        mock_check.assert_called_once_with("127.0.0.1", 8443)
 
     def test_handshake_connect_target_brackets_ipv6(self):
         def connect_arg(host):
