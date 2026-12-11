@@ -367,6 +367,22 @@ class TestScannerCLI(unittest.TestCase):
                 self.assertEqual(by_file[fn], "tests", fn)
             self.assertEqual(by_file["contest.java"], "src")
 
+    def test_classify_path_mocks_dir_is_tests(self):
+        with tempfile.TemporaryDirectory() as d:
+            mock_files = ["__mocks__/crypto.js", "src/__mocks__/auth.ts"]
+            for rel in mock_files + ["src/auth.ts"]:
+                path = os.path.join(d, *rel.split("/"))
+                os.makedirs(os.path.dirname(path), exist_ok=True)
+                with open(path, "w", encoding="utf-8") as fh:
+                    fh.write("RS256\n")
+
+            r = self._run(d, "--json")
+            self.assertEqual(r.returncode, 0, r.stderr)
+            by_file = {f["file"].replace("\\", "/"): f["path_type"] for f in json.loads(r.stdout)["findings"]}
+            for rel in mock_files:
+                self.assertEqual(by_file[rel], "tests", rel)
+            self.assertEqual(by_file["src/auth.ts"], "src")
+
 
 if __name__ == "__main__":
     unittest.main()
