@@ -22,6 +22,10 @@ Generic coding agents asked to audit a repository for post-quantum readiness oft
 
 `pqc-migration` provides a heuristic regex repo scanner, a live `openssl` TLS probe, strict anti-overclaiming rules, and concrete server/code replacement recipes.
 
+The ECC key inventory includes PyCryptodome's `Crypto.PublicKey.ECC` module
+and `from Crypto.PublicKey import ECC` imports. A bare `ECC.generate()` from
+an unrelated module does not identify a cryptographic dependency.
+
 ---
 
 ## Triage Model
