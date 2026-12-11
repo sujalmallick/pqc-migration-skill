@@ -81,6 +81,8 @@ python pqc-migration/scripts/scan_repo.py /path/to/repo --json
 
 # Probe a live TLS endpoint (requires local OpenSSL 3.5+ to test X25519MLKEM768)
 python pqc-migration/scripts/check_tls.py https://example.com:443
+# Pass --allow-private only for private, loopback, or link-local targets such as [::1]
+python pqc-migration/scripts/check_tls.py https://[::1]:443 --allow-private
 ```
 
 The scanner's `--json` and `--full` output modes are mutually exclusive. `--max-per-rule N` requires `--full` and a positive `N`; repeat `--exclude GLOB` to skip paths (a leading `./` is accepted). It skips common generated caches (`.pytest_cache`, `.mypy_cache`, `.ruff_cache`) and lockfiles such as `uv.lock`. Old-runtime findings include Node.js 6–20 and Go 1.0–1.23 container image tags.
@@ -167,7 +169,7 @@ Antigravity (`/pqc-migration`, `/pqc-scan`, `/pqc-tls`, `/pqc-expand`) has been 
 \* `A`'s actionability is estimated from the Stage 1.5 0–5 blind score; `A` was not part of the 36-run 0–4 re-score.
 
 - **Scanner precision/recall:** Fresh un-tuned runs on `go-jose` (`4/4 = 100%` recall, `19/23 = 82.6%` precision) and `terraform-aws-cloudfront-s3-cdn` (`2/2 = 100%` recall, `4/4 = 100%` precision); `age` `src` precision remains **`9/13 = 69.2%` (a miss against the `80%` target)**.
-- **Slash-command live testing:** All slash commands are **docs-verified, not live-tested** (Claude Code `/pqc-scan` and Gemini CLI `/pqc:scan` were not live-invoked; Antigravity argument interpolation is unverified).
+- **Slash-command live testing:** Antigravity's `/pqc-migration`, `/pqc-scan`, `/pqc-tls`, and `/pqc-expand` commands have been live-tested end-to-end on Windows; the other CLI slash commands and agent configurations remain **docs-verified, not live-tested** (Claude Code `/pqc-scan` and Gemini CLI `/pqc:scan` were not live-invoked).
 
 ---
 

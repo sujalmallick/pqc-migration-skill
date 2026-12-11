@@ -68,6 +68,14 @@ class TestRules(unittest.TestCase):
         crypto_rx.search(long_line)
         self.assertLess(time.monotonic() - t0, 0.2)
 
+    def test_kex_ecdh_matches_rust_x25519_dalek(self):
+        pos_findings, _ = scan_repo.scan(os.path.join(FIXTURES_DIR, "kex-ecdh", "pos"), [])
+        rs_rules = [f["rule"] for f in pos_findings if f["file"] == "kex.rs"]
+        self.assertIn("kex-ecdh", rs_rules,
+                      f"x25519_dalek import not flagged as kex-ecdh; kex.rs got {rs_rules}")
+        neg_findings, _ = scan_repo.scan(os.path.join(FIXTURES_DIR, "kex-ecdh", "neg"), [])
+        self.assertNotIn("kem.rs", [f["file"] for f in neg_findings if f["rule"] == "kex-ecdh"])
+
     def test_rsa_sign_skips_public_key_lines(self):
         neg_findings, _ = scan_repo.scan(os.path.join(FIXTURES_DIR, "rsa-sign", "neg"), [])
         pub_rules = [f["rule"] for f in neg_findings if f["file"] == "id_rsa.pub"]
