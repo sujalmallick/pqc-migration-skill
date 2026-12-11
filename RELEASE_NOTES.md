@@ -6,7 +6,7 @@
   - `scan_repo.py`: strip UTF-8 BOM on scanned files, `.gitignore`, and `.pqcignore` (`#79`); support `--exclude` trailing-slash directory globs (`#58`); report skipped files, directories, symlinks, and long lines (`#67`); use longer Markdown code-span fences when snippets contain backticks (`#150`).
 - **Scanner accuracy**:
   - Support `.gitignore` `!` negations and nested `.gitignore` files (`#89`).
-  - Refine `tls-groups` (`#90`), `rsa-sign` (`#91`), `crypto-libs` (`#92`), `Containerfile` (`#124`), case-insensitive `openssl genpkey -algorithm` (`#112`), OpenSSL C TLS version constants (`#149`), inline `/* ... */` comments (`#147`), and `DSA`/`PGP` private key headers in `key-files` (`#148`).
+  - Refine `tls-groups` (`#90`), `rsa-sign` (`#91`, `#125` Go `rsa.Verify*`), `kex-ecdh` (`#81` Go `crypto/ecdh`), `crypto-libs` (`#92`, `#128` `setup.py`/`setup.cfg`), `classify_path` (`#48` test file conventions), `Containerfile` (`#124`), case-insensitive `openssl genpkey -algorithm` (`#112`), OpenSSL C TLS version constants (`#149`), inline `/* ... */` comments (`#147`), and `DSA`/`PGP` private key headers in `key-files` (`#148`).
 - **Quality & contributor experience**:
   - `tools/check.py` self-tests (`tests/test_check_tool.py`), `120s` test timeout handling, `42` `unittest` cases, `0` docs warnings (`#87`), structured YAML issue forms, and `selftest.py` installed-folder support (`#145`).
 
@@ -20,9 +20,9 @@
 
 ## Release Assets
 - **Claude Code / CLI agents** (`pqc-migration.skill`, `42` files, includes `commands/`, `agents/openai.yaml`, `references/agent-setup.md`, and `references/lang/*.md`):
-  - SHA-256: `a321e2a3921a00e4d4e38727f0be1184450293bb2fd2d8bc1b5e2e45db0dc57b`
+  - SHA-256: `78522a892dbc305b797f4a2ea727f17504fb8f784e22aead67be81252687804a`
 - **Claude.ai web/desktop upload** (`pqc-migration-claude-ai.skill`, `14` files, frontmatter limited to `name`, `description`, `compatibility`, includes `references/lang/*.md`):
-  - SHA-256: `60188bf8b672b1f036008e827bcfb54161d54d5147fd2c1f66304ef4a732ef98`
+  - SHA-256: `37dd1f38d93ebf2ddf8d1c20e6d084967ff5a152b952090947900ae48e04dd98`
 
 ## Contributors
 Thank you to everyone who contributed to `v0.1.0-beta.3` and earlier beta releases:
