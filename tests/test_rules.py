@@ -81,6 +81,15 @@ class TestRules(unittest.TestCase):
         pub_rules = [f["rule"] for f in neg_findings if f["file"] == "id_rsa.pub"]
         self.assertEqual(pub_rules, ["key-files"])
 
+    def test_ecc_keygen_matches_ruby_openssl_constructors(self):
+        pos_findings, _ = scan_repo.scan(os.path.join(FIXTURES_DIR, "ecc-keygen", "pos"), [])
+        ruby = next(f for f in pos_findings if f["rule"] == "ecc-keygen" and f["file"] == "openssl.rb")
+        self.assertEqual(ruby["lines"], [1, 2])
+
+        neg_findings, _ = scan_repo.scan(os.path.join(FIXTURES_DIR, "ecc-keygen", "neg"), [])
+        ruby_rules = [f["rule"] for f in neg_findings if f["file"] == "openssl.rb"]
+        self.assertNotIn("ecc-keygen", ruby_rules)
+
 
 if __name__ == "__main__":
     unittest.main()
