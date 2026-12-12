@@ -73,6 +73,15 @@ class TestRules(unittest.TestCase):
         pub_rules = [f["rule"] for f in neg_findings if f["file"] == "id_rsa.pub"]
         self.assertEqual(pub_rules, ["key-files"])
 
+    def test_rsa_sign_matches_csharp_signature_padding(self):
+        pos_findings, _ = scan_repo.scan(os.path.join(FIXTURES_DIR, "rsa-sign", "pos"), [])
+        hits = [f for f in pos_findings if f["file"] == "SignPadding.cs" and f["rule"] == "rsa-sign"]
+        self.assertTrue(hits, "RSASignaturePadding.Pkcs1/Pss not flagged by rsa-sign in SignPadding.cs")
+        neg_findings, _ = scan_repo.scan(os.path.join(FIXTURES_DIR, "rsa-sign", "neg"), [])
+        for name in ("HashOnly.cs", "PaddingBoundary.cs"):
+            self.assertFalse([f for f in neg_findings if f["file"] == name and f["rule"] == "rsa-sign"],
+                             f"{name} wrongly flagged by rsa-sign")
+
 
 if __name__ == "__main__":
     unittest.main()
