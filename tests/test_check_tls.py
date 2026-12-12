@@ -74,6 +74,8 @@ class TestCheckTLS(unittest.TestCase):
             "example.com:0",
             "example.com:70000",
             "example.com:abc",
+            "example.com:",
+            "[::1]:",
             "::1",
             "-help",
             "example.com;id",
