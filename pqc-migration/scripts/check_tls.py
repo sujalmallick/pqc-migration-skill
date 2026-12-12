@@ -214,6 +214,14 @@ def parse_target(target):
         raise ValueError(f"missing host in target {target!r}")
     if host.startswith("-") or any(ord(c) <= 0x20 or ord(c) == 0x7F or c.isspace() for c in host):
         raise ValueError(f"invalid host in target {target!r}")
+    if host.endswith("."):
+        # A trailing root dot is the FQDN spelling of the same name, so
+        # "example.com." and "example.com" are one host: drop it here so the
+        # name checks below and the connection both see one spelling. A bare
+        # "." or ".." is still rejected, since nothing is left of the name.
+        if not host.rstrip("."):
+            raise ValueError(f"invalid host in target {target!r}")
+        host = host[:-1]
     ip_part, _, zone = host.partition("%")
     try:
         ipaddress.ip_address(ip_part)

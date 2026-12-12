@@ -87,6 +87,19 @@ class TestCheckTLS(unittest.TestCase):
             with self.assertRaises(ValueError):
                 check_tls.parse_target(bad)
 
+    def test_parse_target_accepts_trailing_root_dot(self):
+        # A trailing dot is the FQDN form of the same name: example.com. and
+        # example.com reach the same host, so the parser must take both (#200).
+        self.assertEqual(check_tls.parse_target("example.com."), ("example.com", 443))
+        self.assertEqual(check_tls.parse_target("example.com.:8443"), ("example.com", 8443))
+        self.assertEqual(check_tls.parse_target("https://example.com.:8443/a?b=1"), ("example.com", 8443))
+        for bad in (".", "..", ".:8443", "*.example.com"):
+            with self.assertRaises(ValueError):
+                check_tls.parse_target(bad)
+
+    def test_trailing_dot_localhost_is_private(self):
+        self.assertTrue(check_tls.is_private_target("localhost."))
+
     def test_private_target_requires_allow_private(self):
         for priv in ("127.0.0.1", "10.0.0.1", "172.16.0.1", "192.168.1.1", "169.254.169.254", "::1", "fe80::1%eth0", "localhost"):
             self.assertTrue(check_tls.is_private_target(priv), priv)
