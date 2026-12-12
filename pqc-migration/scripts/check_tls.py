@@ -203,6 +203,8 @@ def parse_target(target):
     authority = parsed.netloc.rsplit("@", 1)[-1]
     if authority.count(":") >= 2 and not authority.startswith("["):
         raise ValueError("IPv6 targets must use brackets, e.g. [::1] or [::1]:8443")
+    if authority.endswith(":"):
+        raise ValueError(f"missing port after ':' in target {target!r}")
     host = parsed.hostname
     try:
         port = parsed.port
