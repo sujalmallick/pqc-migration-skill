@@ -123,6 +123,48 @@ class TestInstallCommands(unittest.TestCase):
             with open(outside, "r", encoding="utf-8") as fh:
                 self.assertEqual(fh.read(), "KEEP_ORIGINAL\n")
 
+    def test_regular_file_blocking_target_rejected(self):
+        cases = [
+            ("claude", os.path.join(".claude")),
+            ("codex", os.path.join(".codex", "skills", "pqc-migration")),
+        ]
+        for agent, blocker_rel in cases:
+            with self.subTest(agent=agent), tempfile.TemporaryDirectory() as d:
+                blocker = os.path.join(d, blocker_rel)
+                os.makedirs(os.path.dirname(blocker), exist_ok=True)
+                with open(blocker, "w", encoding="utf-8") as fh:
+                    fh.write("x")
+                r = subprocess.run(
+                    [sys.executable, INSTALL_SCRIPT, "--agent", agent, "--dest", d],
+                    capture_output=True, text=True, timeout=30,
+                )
+                self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+                self.assertIn("error:", r.stderr)
+                self.assertNotIn("Traceback", r.stderr)
+
+    def test_normal_install_unaffected_by_blocker_checks(self):
+        with tempfile.TemporaryDirectory() as d:
+            r_claude = subprocess.run(
+                [sys.executable, INSTALL_SCRIPT, "--agent", "claude", "--dest", d],
+                capture_output=True, text=True, timeout=30,
+            )
+            self.assertEqual(r_claude.returncode, 0, r_claude.stdout + r_claude.stderr)
+            self.assertNotIn("Traceback", r_claude.stderr)
+            cmd_dir = os.path.join(d, ".claude", "commands")
+            self.assertTrue(os.path.isdir(cmd_dir))
+            self.assertTrue(os.listdir(cmd_dir))
+            self.assertIn("COPY", r_claude.stdout)
+
+            r_codex = subprocess.run(
+                [sys.executable, INSTALL_SCRIPT, "--agent", "codex", "--dest", d],
+                capture_output=True, text=True, timeout=30,
+            )
+            self.assertEqual(r_codex.returncode, 0, r_codex.stdout + r_codex.stderr)
+            self.assertNotIn("Traceback", r_codex.stderr)
+            skill_dir = os.path.join(d, ".codex", "skills", "pqc-migration")
+            self.assertTrue(os.path.isfile(os.path.join(skill_dir, "SKILL.md")))
+            self.assertTrue(os.path.isdir(os.path.join(skill_dir, "scripts")))
+
     def test_symlinked_dest_parent_allowed(self):
         with tempfile.TemporaryDirectory() as d:
             real_dest = os.path.join(d, "real_dest")

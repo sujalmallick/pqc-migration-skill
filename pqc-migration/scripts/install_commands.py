@@ -86,9 +86,24 @@ def _ensure_within(path, root_real):
         cur = os.path.dirname(cur)
 
 
+def _ensure_no_file_blockers(path):
+    """Raise ValueError if an existing ancestor of path is not a directory."""
+    cur = os.path.dirname(os.path.abspath(path))
+    while not os.path.isdir(cur):
+        if os.path.lexists(cur):
+            raise ValueError(f"{cur} exists and is not a directory")
+        parent = os.path.dirname(cur)
+        if parent == cur:
+            break
+        cur = parent
+
+
 def copy_file(src_file, dst_file, dry_run, force, target_real=None):
     if target_real is not None:
         _ensure_within(dst_file, target_real)
+    _ensure_no_file_blockers(dst_file)
+    if os.path.isdir(dst_file) and not os.path.islink(dst_file):
+        raise ValueError(f"{dst_file} is a directory")
     is_link = os.path.islink(dst_file)
     exists = os.path.exists(dst_file) or is_link
     if exists and not force:
