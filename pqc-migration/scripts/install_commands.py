@@ -86,28 +86,6 @@ def _ensure_within(path, root_real):
         cur = os.path.dirname(cur)
 
 
-def _blocked_component(path, root_real):
-    """The first existing component from root_real down to path that is not a directory.
-
-    A regular file where a target directory belongs (``.claude`` itself, or
-    ``.codex/skills/pqc-migration``) would otherwise end the run with a raw
-    ``FileNotFoundError``/``FileExistsError`` traceback: os.makedirs and
-    shutil.copy2 cannot make a directory under a file. Returns None when every
-    component from root_real to path is a directory or does not exist yet.
-    """
-    rel = os.path.relpath(os.path.abspath(path), root_real)
-    if rel == os.curdir:
-        return None
-    cur = root_real
-    for part in rel.split(os.sep):
-        if part in ('', os.curdir):
-            continue
-        cur = os.path.join(cur, part)
-        if os.path.lexists(cur) and not os.path.isdir(cur):
-            return cur
-    return None
-
-
 def copy_file(src_file, dst_file, dry_run, force, target_real=None):
     if target_real is not None:
         _ensure_within(dst_file, target_real)
@@ -142,10 +120,6 @@ def install_for_agent(agent, dest_root, use_global, dry_run, force):
         print(f"error: {exc}", file=sys.stderr)
         return 2
     target_real = os.path.realpath(target_dir)
-    blocked = _blocked_component(target_dir, base_real)
-    if blocked is not None:
-        print(f"error: {blocked} is not a directory", file=sys.stderr)
-        return 2
 
     try:
         if spec.get("mode") == "skill":

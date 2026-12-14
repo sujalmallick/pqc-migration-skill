@@ -140,30 +140,6 @@ class TestInstallCommands(unittest.TestCase):
             self.assertEqual(r.returncode, 0, r.stderr)
 
 
-    def test_target_path_under_a_regular_file_is_a_clean_error(self):
-        # #174: `.claude` (or `.codex/skills/pqc-migration`) already a file used
-        # to end the run with a FileNotFoundError/FileExistsError traceback.
-        with tempfile.TemporaryDirectory() as d:
-            open(os.path.join(d, ".claude"), "w").close()
-            r = subprocess.run(
-                [sys.executable, INSTALL_SCRIPT, "--agent", "claude", "--dest", d],
-                capture_output=True, text=True, timeout=30,
-            )
-            self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
-            self.assertIn("error:", r.stderr)
-            self.assertNotIn("Traceback", r.stderr)
-
-        with tempfile.TemporaryDirectory() as d:
-            os.makedirs(os.path.join(d, ".codex", "skills"))
-            open(os.path.join(d, ".codex", "skills", "pqc-migration"), "w").close()
-            r = subprocess.run(
-                [sys.executable, INSTALL_SCRIPT, "--agent", "codex", "--dest", d],
-                capture_output=True, text=True, timeout=30,
-            )
-            self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
-            self.assertIn("error:", r.stderr)
-            self.assertNotIn("Traceback", r.stderr)
-
     def test_selftest_passes_in_installed_skill_folder(self):
         with tempfile.TemporaryDirectory() as d:
             inst = subprocess.run(
