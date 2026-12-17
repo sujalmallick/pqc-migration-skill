@@ -1,4 +1,6 @@
+import json
 import os
+import subprocess
 import sys
 import unittest
 
@@ -31,6 +33,55 @@ class TestRules(unittest.TestCase):
             findings_neg, _ = scan_repo.scan(neg_dir, [])
             got_neg = {f["rule"] for f in findings_neg}
             self.assertNotIn(rid, got_neg, f"neg/ fixture for {rid} unexpectedly triggered {rid}")
+
+    def test_dsa_keygen_json_findings(self):
+        pos_dir = os.path.join(FIXTURES_DIR, "dsa-keygen", "pos")
+        proc = subprocess.run(
+            [sys.executable, os.path.join(SCRIPTS_DIR, "scan_repo.py"), pos_dir, "--json"],
+            capture_output=True, encoding="utf-8", timeout=30,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        report = json.loads(proc.stdout)
+        self.assertEqual(report["schema_version"], 1)
+        cases = (
+            ("dsa.py", [1, 2], "MEDIUM", "high"),
+            ("Dsa.java", [1, 2], "MEDIUM", "high"),
+            ("Dsa.cs", [1, 2], "MEDIUM", "high"),
+            ("dsa.js", [1, 2], "MEDIUM", "high"),
+            ("gen.sh", [1, 2, 3, 4, 5], "MEDIUM", "high"),
+            ("comment.py", [1], "INFO", "low"),
+            ("guide.md", [1], "INFO", "low"),
+        )
+        self.assertEqual(report["files_scanned"], len(cases))
+        for filename, lines, severity, confidence in cases:
+            with self.subTest(file=filename):
+                findings = [f for f in report["findings"] if f["file"] == filename]
+                self.assertEqual(len(findings), 1, findings)
+                finding = findings[0]
+                self.assertEqual(finding["rule"], "dsa-keygen")
+                self.assertEqual(finding["category"], "key-generation")
+                self.assertEqual(finding["severity"], severity)
+                self.assertEqual(finding["confidence"], confidence)
+                self.assertEqual(finding["line"], lines[0])
+                self.assertEqual(finding["lines"], lines)
+                self.assertEqual(finding["count"], len(lines))
+
+    def test_dsa_keygen_ignores_unrelated_apis_and_names(self):
+        neg_dir = os.path.join(FIXTURES_DIR, "dsa-keygen", "neg")
+        findings, scanned = scan_repo.scan(neg_dir, [])
+        self.assertEqual(scanned, 7)
+        self.assertNotIn("dsa-keygen", {f["rule"] for f in findings})
+
+    def test_dsa_private_key_marker_is_key_material(self):
+        fixtures = os.path.join(FIXTURES_DIR, "key-files", "pos")
+        findings, _ = scan_repo.scan(fixtures, [])
+        dsa_findings = [f for f in findings if f["file"] == "dsa.pem"]
+        self.assertEqual(len(dsa_findings), 1)
+        finding = dsa_findings[0]
+        self.assertEqual(finding["rule"], "key-files")
+        self.assertEqual(finding["category"], "key-material")
+        self.assertEqual(finding["severity"], "INFO")
+        self.assertTrue(finding["snippet"].endswith(" [content hidden]"))
 
     def test_old_runtime_matches_from_with_platform_flag(self):
         import tempfile

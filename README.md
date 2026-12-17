@@ -26,6 +26,11 @@ The ECC key inventory includes PyCryptodome's `Crypto.PublicKey.ECC` module
 and `from Crypto.PublicKey import ECC` imports. A bare `ECC.generate()` from
 an unrelated module does not identify a cryptographic dependency.
 
+The `dsa-keygen` rule flags DSA key or parameter generation in Python, Java,
+.NET, Node.js, and OpenSSL commands. For `openssl dsaparam`, it requires a literal
+parameter size or `-genkey`. It reports source and infrastructure matches as
+`MEDIUM`, with the scanner's usual downweighting for comments and docs.
+
 ---
 
 ## Triage Model

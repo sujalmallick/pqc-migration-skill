@@ -71,7 +71,7 @@ RULES = [
      r"(\bopenpgp\.Encrypt|\bopenpgp\.ReadMessage|go-crypto/openpgp|\bopenpgpjs\b|\bPGPainless\b|org\.bouncycastle\.openpgp|\bpython-gnupg\b|\bgnupg\.GPG\b|\bgpg\s+(?:-e|--encrypt|-d|--decrypt)\b)",
      "OpenPGP/GPG encryption uses classical RSA/ECC keys. Harvestable. Plan migration to ML-KEM or PQ age.", None),
 
-    # ---- Key generation (RSA / ECC) ----
+    # ---- Key generation (RSA / ECC / DSA) ----
     ("rsa-keygen", "key-generation", "MEDIUM",
      r"(rsa\.generate_private_key|RSA\.generate|rsa\.GenerateKey|generateKeyPair(Sync)?\(\s*[\"']rsa|KeyPairGenerator\.getInstance\(\s*[\"']RSA|openssl\s+genrsa|openssl\s+genpkey[^\n]*?-algorithm\s+(?i:RSA)\b|-newkey\s+rsa|rsa:\d{3,4}|ssh-keygen[^\n]*-t\s+rsa|NodeRSA|node-rsa|RSA_generate_key|RSACryptoServiceProvider|RSA\.Create|openssl_pkey_new|OpenSSL::PKey::RSA|RsaPrivateKey::new|RsaKeyPairGenerator)",
      "RSA key generation. Inventory what the key protects and plan a PQ replacement (see references).", None),
@@ -79,6 +79,19 @@ RULES = [
      r"(\bCrypto\.PublicKey\.ECC\b|\bfrom\s+Crypto\.PublicKey\s+import\s+ECC\b|"
      r"ec\.generate_private_key|ecdsa\.GenerateKey|elliptic\.P(256|384|521)|KeyPairGenerator\.getInstance\(\s*[\"'](?:EC|Ed25519|Ed448|EdDSA)|ed25519\.GenerateKey|Ed25519PrivateKey|generateKeyPair(Sync)?\(\s*[\"'](ec|ed25519)|openssl\s+ecparam|openssl\s+genpkey[^\n]*?-algorithm\s+(?i:EC|ED25519|X25519)\b|OpenSSL::PKey::EC\.(?:generate|new)\s*\(|ECDsa\.Create|p256::|p384::|SigningKey::random|ssh-keygen[^\n]*-t\s+(ecdsa|ed25519))",
      "Elliptic-curve keys are also broken by Shor's algorithm. Treat like RSA.", None),
+    ("dsa-keygen", "key-generation", "MEDIUM",
+     r"(?:\bdsa\s*\.\s*generate_(?:private_key|parameters)\s*\("
+     r"|(?<![\w$])KeyPairGenerator\s*\.\s*getInstance\s*\(\s*\"(?i:DSA)\"(?=\s*(?:[,)]|$))"
+     r"|\bnew\s+(?:System\s*\.\s*Security\s*\.\s*Cryptography\s*\.\s*)?DSACryptoServiceProvider\s*\("
+     r"|\bDSA\s*\.\s*Create\s*\("
+     r"|(?<![\w$])generateKeyPair(?:Sync)?\s*\(\s*(?:'dsa'|\"dsa\")(?=\s*(?:[,)]|$))"
+     # Skip dsaparam option values before looking for a generation argument.
+     r"|(?<![\w.-])openssl\s+(?:gendsa|dsaparam"
+     r"(?:\s+-(?:(?:in|out|inform|outform|rand|writerand|engine|provider(?:-path)?|provparam|propquery)\s+"
+     r"(?:\"(?:\\.|[^\"\\])*\"|'[^']*'|(?:\\.|[^\s;&|<>()\"'`#\\])+)"
+     r"|noout|text|verbose|quiet|C))*"
+     r"\s+(?:-genkey|[0-9]+|\"[0-9]+\"|'[0-9]+'))(?=$|[\s;&|<>()\"'`]))",
+     "DSA key or parameter generation. Inventory the signing use and plan a post-quantum replacement.", None),
 
     # ---- Signatures ----
     ("jwt-sig", "signature", "MEDIUM",
