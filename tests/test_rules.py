@@ -92,6 +92,12 @@ class TestRules(unittest.TestCase):
             pub_rules = [f["rule"] for f in neg_findings if f["file"] == fn]
             self.assertEqual(pub_rules, ["key-files"], f"{fn} got unexpected rules: {pub_rules}")
 
+    def test_rsa_sign_matches_java_edwards_signature(self):
+        sign_pos, _ = scan_repo.scan(os.path.join(FIXTURES_DIR, "rsa-sign", "pos"), [])
+        ed_rules = [f["rule"] for f in sign_pos if f["file"] == "Ed.java"]
+        self.assertIn("rsa-sign", ed_rules,
+                      f"Signature.getInstance(\"Ed25519\") not flagged as rsa-sign; Ed.java got {ed_rules}")
+
     def test_python_padding_oaep_pss_and_cosign_attest(self):
         enc_pos, _ = scan_repo.scan(os.path.join(FIXTURES_DIR, "rsa-encrypt", "pos"), [])
         self.assertIn("rsa-encrypt", [f["rule"] for f in enc_pos if f["file"] == "py_oaep.py"])
