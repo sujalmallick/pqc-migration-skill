@@ -1,4 +1,6 @@
+import json
 import os
+import subprocess
 import sys
 import unittest
 
@@ -32,6 +34,55 @@ class TestRules(unittest.TestCase):
             got_neg = {f["rule"] for f in findings_neg}
             self.assertNotIn(rid, got_neg, f"neg/ fixture for {rid} unexpectedly triggered {rid}")
 
+    def test_dsa_keygen_json_findings(self):
+        pos_dir = os.path.join(FIXTURES_DIR, "dsa-keygen", "pos")
+        proc = subprocess.run(
+            [sys.executable, os.path.join(SCRIPTS_DIR, "scan_repo.py"), pos_dir, "--json"],
+            capture_output=True, encoding="utf-8", timeout=30,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        report = json.loads(proc.stdout)
+        self.assertEqual(report["schema_version"], 1)
+        cases = (
+            ("dsa.py", [1, 2], "MEDIUM", "high"),
+            ("Dsa.java", [1, 2], "MEDIUM", "high"),
+            ("Dsa.cs", [1, 2], "MEDIUM", "high"),
+            ("dsa.js", [1, 2], "MEDIUM", "high"),
+            ("gen.sh", [1, 2, 3, 4, 5], "MEDIUM", "high"),
+            ("comment.py", [1], "INFO", "low"),
+            ("guide.md", [1], "INFO", "low"),
+        )
+        self.assertEqual(report["files_scanned"], len(cases))
+        for filename, lines, severity, confidence in cases:
+            with self.subTest(file=filename):
+                findings = [f for f in report["findings"] if f["file"] == filename]
+                self.assertEqual(len(findings), 1, findings)
+                finding = findings[0]
+                self.assertEqual(finding["rule"], "dsa-keygen")
+                self.assertEqual(finding["category"], "key-generation")
+                self.assertEqual(finding["severity"], severity)
+                self.assertEqual(finding["confidence"], confidence)
+                self.assertEqual(finding["line"], lines[0])
+                self.assertEqual(finding["lines"], lines)
+                self.assertEqual(finding["count"], len(lines))
+
+    def test_dsa_keygen_ignores_unrelated_apis_and_names(self):
+        neg_dir = os.path.join(FIXTURES_DIR, "dsa-keygen", "neg")
+        findings, scanned = scan_repo.scan(neg_dir, [])
+        self.assertEqual(scanned, 7)
+        self.assertNotIn("dsa-keygen", {f["rule"] for f in findings})
+
+    def test_dsa_private_key_marker_is_key_material(self):
+        fixtures = os.path.join(FIXTURES_DIR, "key-files", "pos")
+        findings, _ = scan_repo.scan(fixtures, [])
+        dsa_findings = [f for f in findings if f["file"] == "dsa.pem"]
+        self.assertEqual(len(dsa_findings), 1)
+        finding = dsa_findings[0]
+        self.assertEqual(finding["rule"], "key-files")
+        self.assertEqual(finding["category"], "key-material")
+        self.assertEqual(finding["severity"], "INFO")
+        self.assertTrue(finding["snippet"].endswith(" [content hidden]"))
+
     def test_old_runtime_matches_from_with_platform_flag(self):
         import tempfile
         cases = (
@@ -48,6 +99,16 @@ class TestRules(unittest.TestCase):
                     self.assertIn("old-runtime", got, f"--platform FROM not flagged; got {got}")
                 else:
                     self.assertNotIn("old-runtime", got, f"--platform FROM wrongly flagged; got {got}")
+
+    def test_old_runtime_scans_dockerfile_extension(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            with open(os.path.join(tmp, "app.dockerfile"), "w", encoding="utf-8") as fh:
+                fh.write("FROM python:3.8-slim\n")
+            findings, _ = scan_repo.scan(tmp, [])
+            got = {(f["file"], f["rule"]) for f in findings}
+            self.assertIn(("app.dockerfile", "old-runtime"), got,
+                          f"*.dockerfile not scanned for old-runtime; got {got}")
 
     def test_crypto_libs_rust_node_and_no_redos(self):
         import time
@@ -75,6 +136,15 @@ class TestRules(unittest.TestCase):
                       f"x25519_dalek import not flagged as kex-ecdh; kex.rs got {rs_rules}")
         neg_findings, _ = scan_repo.scan(os.path.join(FIXTURES_DIR, "kex-ecdh", "neg"), [])
         self.assertNotIn("kem.rs", [f["file"] for f in neg_findings if f["rule"] == "kex-ecdh"])
+
+    def test_kex_ecdh_matches_node_diffie_hellman(self):
+        pos_findings, _ = scan_repo.scan(os.path.join(FIXTURES_DIR, "kex-ecdh", "pos"), [])
+        js_lines = sorted(n for f in pos_findings
+                          if f["file"] == "dh_node.js" and f["rule"] == "kex-ecdh" for n in f["lines"])
+        self.assertEqual(js_lines, [3, 4],
+                         f"crypto.createDiffieHellman / crypto.diffieHellman not flagged; dh_node.js got lines {js_lines}")
+        neg_findings, _ = scan_repo.scan(os.path.join(FIXTURES_DIR, "kex-ecdh", "neg"), [])
+        self.assertNotIn("hash_node.js", [f["file"] for f in neg_findings if f["rule"] == "kex-ecdh"])
 
     def test_rsa_sign_skips_public_key_lines(self):
         neg_findings, _ = scan_repo.scan(os.path.join(FIXTURES_DIR, "rsa-sign", "neg"), [])
