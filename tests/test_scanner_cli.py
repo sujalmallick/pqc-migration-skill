@@ -383,6 +383,35 @@ class TestScannerCLI(unittest.TestCase):
                 self.assertEqual(by_file[rel], "tests", rel)
             self.assertEqual(by_file["src/auth.ts"], "src")
 
+    def test_modern_lockfiles_are_skipped_but_manifests_are_scanned(self):
+        lock_files = [
+            "bun.lock",
+            "Podfile.lock",
+            "Package.resolved",
+            "pubspec.lock",
+            "mix.lock",
+        ]
+        manifest_files = [
+            "package.json",
+            "Podfile",
+            "Package.swift",
+            "pubspec.yaml",
+            "mix.exs",
+        ]
+
+        with tempfile.TemporaryDirectory() as d:
+            for fn in lock_files + manifest_files:
+                with open(os.path.join(d, fn), "w", encoding="utf-8") as fh:
+                    fh.write("RS256\n")
+
+            r = self._run(d, "--json")
+            self.assertEqual(r.returncode, 0, r.stderr)
+            data = json.loads(r.stdout)
+            scanned_files = {f["file"] for f in data["findings"]}
+            self.assertEqual(data["files_scanned"], len(manifest_files))
+            self.assertTrue(all(fn not in scanned_files for fn in lock_files))
+            self.assertEqual(scanned_files, set(manifest_files))
+
 
 if __name__ == "__main__":
     unittest.main()
