@@ -111,6 +111,12 @@ class TestRules(unittest.TestCase):
         ruby_rules = [f["rule"] for f in neg_findings if f["file"] == "openssl.rb"]
         self.assertNotIn("ecc-keygen", ruby_rules)
 
+    def test_ecc_keygen_matches_rust_p521_crate(self):
+        pos_findings, _ = scan_repo.scan(os.path.join(FIXTURES_DIR, "ecc-keygen", "pos"), [])
+        rs_rules = [f["rule"] for f in pos_findings if f["file"] == "p521.rs"]
+        self.assertIn("ecc-keygen", rs_rules,
+                      f"p521 crate import not flagged as ecc-keygen; p521.rs got {rs_rules}")
+
 
 if __name__ == "__main__":
     unittest.main()
