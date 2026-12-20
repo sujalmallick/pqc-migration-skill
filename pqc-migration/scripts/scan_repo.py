@@ -30,6 +30,7 @@ SKIP_DIRS = {
 SKIP_FILES = {
     "package-lock.json", "yarn.lock", "pnpm-lock.yaml", "poetry.lock", "Pipfile.lock",
     "go.sum", "Cargo.lock", "composer.lock", "Gemfile.lock", "uv.lock",
+    "pqc-report-full.md",
 }
 MAX_BYTES = 1_000_000
 MAX_LINE_LEN = 2000
