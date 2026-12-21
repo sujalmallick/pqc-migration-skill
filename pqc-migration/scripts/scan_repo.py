@@ -271,7 +271,7 @@ def classify_path(rel: str) -> str:
     if any(seg in ("vendor", "node_modules", "third_party") for seg in parts[:-1]):
         return "vendored"
     if (any(seg in ("test", "tests", "__tests__", "__mocks__", "__snapshots__", "cypress",
-                    "spec", "fixtures", "testdata") for seg in parts[:-1])
+                    "spec", "fixtures", "__fixtures__", "e2e", "testdata") for seg in parts[:-1])
             or base.endswith(("_test.go", "_test.py", ".test.js", ".test.jsx", ".test.ts", ".test.tsx",
                               ".spec.js", ".spec.jsx", ".spec.ts", ".spec.tsx",
                               ".cy.js", ".cy.jsx", ".cy.ts", ".cy.tsx"))

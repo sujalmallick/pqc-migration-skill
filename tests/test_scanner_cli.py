@@ -383,6 +383,22 @@ class TestScannerCLI(unittest.TestCase):
                 self.assertEqual(by_file[rel], "tests", rel)
             self.assertEqual(by_file["src/auth.ts"], "src")
 
+    def test_classify_path_e2e_and_fixtures_are_tests(self):
+        with tempfile.TemporaryDirectory() as d:
+            test_files = ["e2e/auth.ts", "src/__fixtures__/cert.pem"]
+            for rel in test_files + ["src/auth.ts"]:
+                path = os.path.join(d, *rel.split("/"))
+                os.makedirs(os.path.dirname(path), exist_ok=True)
+                with open(path, "w", encoding="utf-8") as fh:
+                    fh.write("RS256\n")
+
+            r = self._run(d, "--json")
+            self.assertEqual(r.returncode, 0, r.stderr)
+            by_file = {f["file"].replace("\\", "/"): f["path_type"] for f in json.loads(r.stdout)["findings"]}
+            for rel in test_files:
+                self.assertEqual(by_file[rel], "tests", rel)
+            self.assertEqual(by_file["src/auth.ts"], "src")
+
     def test_classify_path_cypress_and_snapshots_are_tests(self):
         with tempfile.TemporaryDirectory() as d:
             test_files = [
