@@ -114,14 +114,17 @@ class TestRules(unittest.TestCase):
         import time
         pos_findings, _ = scan_repo.scan(os.path.join(FIXTURES_DIR, "crypto-libs", "pos"), [])
         by_file = {f["file"]: f for f in pos_findings if f["rule"] == "crypto-libs"}
-        self.assertEqual(by_file["Cargo.toml"]["lines"], [2, 3, 4, 5, 6])
-        self.assertEqual(by_file["package.json"]["lines"], [3, 4])
+        self.assertEqual(by_file["Cargo.toml"]["lines"], [2, 3, 4, 5, 6, 7])
+        self.assertEqual(by_file["package.json"]["lines"], [3, 4, 5, 6])
 
         crypto_rx = next(rx for rid, _, _, rx, _, _ in scan_repo.COMPILED if rid == "crypto-libs")
         for line in ('ring = "0.17"', 'p256 = "0.13"', 'p384 = "0.13"', 'ed25519-dalek = "2.1"',
-                     'jsonwebtoken = "9.3"', '"node-forge": "^1.3.1"'):
+                     'jsonwebtoken = "9.3"', '"node-forge": "^1.3.1"',
+                    'k256 = "0.13"', '"elliptic": "^6.5.4"', '"tweetnacl": "^1.0.3"'):
             self.assertIsNotNone(crypto_rx.search(line), f"missed: {line}")
-        for line in ('spring = "1.0"', 'string = "1.0"', 'ring-buffer = "1.0"'):
+        for line in ('spring = "1.0"', 'string = "1.0"', 'ring-buffer = "1.0"',
+                    'my-k256-utils = "1.0"', '"elliptic-curve-docs": "^1.0.0"',
+                     '"my-tweetnacl-utils": "^1.0.0"'):
             self.assertIsNone(crypto_rx.search(line), f"false positive: {line}")
 
         long_line = "a" * 1950 + ' = "1.0"'
