@@ -113,7 +113,7 @@ RULES = [
 
     # ---- Libraries ----
     ("crypto-libs", "library", "INFO",
-     r"(?i)(?<![\w.-])[\"']?(?:[\w./-]{0,64}(?:crypto|jwt|jose|jwk|pgp|gpg|ssl|tls|\brsa|ecdsa|x509)[\w./-]{0,64}|jsonwebtoken|node-forge|ring|p256|p384|ed25519-dalek)[\"']?\s*(?:[:=<>~^\"']|\sv\d)",
+     r"(?i)(?<![\w.-])[\"']?(?:[\w./-]{0,64}(?:crypto|jwt|jose|jwk|pgp|gpg|ssl|tls|\brsa|ecdsa|x509)[\w./-]{0,64}|jsonwebtoken|node-forge|ring|p256|p384|k256|elliptic|tweetnacl|ed25519-dalek)[\"']?\s*(?:[:=<>~^\"']|\sv\d)",
      "Crypto library dependency. Check whether the pinned version has ML-KEM/ML-DSA support.", MANIFESTS),
 
     # ---- PQC already present (good news) ----
