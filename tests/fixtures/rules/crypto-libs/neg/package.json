@@ -1,0 +1,6 @@
+{
+  "dependencies": {
+    "elliptic-curve-docs": "^1.0.0",
+    "my-tweetnacl-utils": "^1.0.0"
+  }
+}
