@@ -278,6 +278,21 @@ class TestScannerCLI(unittest.TestCase):
             self.assertNotIn("drop.pem", files)
             self.assertNotIn("sub/ignored_nested.py", files)
 
+    def test_skips_generated_full_report_and_still_scans_source(self):
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, "a.js"), "w", encoding="utf-8") as fh:
+                fh.write("jwt.sign(p, k, { algorithm: 'RS256' });\n")
+            report = self._run(d, "--full")
+            self.assertEqual(report.returncode, 0, report.stderr)
+            with open(os.path.join(d, "pqc-report-full.md"), "w", encoding="utf-8") as fh:
+                fh.write(report.stdout)
+
+            result = self._run(d, "--json")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            data = json.loads(result.stdout)
+            self.assertEqual({f["file"] for f in data["findings"]}, {"a.js"})
+            self.assertEqual(data["files_scanned"], 1)
+
     def test_skips_long_lines_and_binary_files(self):
         with tempfile.TemporaryDirectory() as d:
             with open(os.path.join(d, "long.py"), "w", encoding="utf-8") as fh:
