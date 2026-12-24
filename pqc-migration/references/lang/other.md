@@ -9,4 +9,4 @@
   - *Safe (Ignore):* `sha256sum`, `sha1sum` rollout-hash labels (non-security), symmetric `AES-256` DB keys.
 - **Replacements:**
   - TLS KEX: OpenSSL 3.5+ (`Groups = X25519MLKEM768:X25519`, last checked: 2026-12-08, source: https://github.com/openssl/openssl/releases/tag/openssl-3.5.0), nginx with OpenSSL 3.5+ (verify nginx/OpenSSL build), Envoy/BoringSSL `X25519MLKEM768` (verify Envoy/BoringSSL version), AWS PQ TLS policies (verify current policy name).
-  - Signatures (`ML-DSA`, `SLH-DSA`): OpenSSL 3.5+ supports `ML-DSA` and `SLH-DSA` (last checked: 2026-12-08, source: https://github.com/openssl/openssl/releases/tag/openssl-3.5.0); for Helm/K8s/WebPKI/CI, keep issuers/keys swappable until ecosystem support matures.
+  - Signatures (`ML-DSA`, `SLH-DSA`): OpenSSL 3.5+ supports `ML-DSA` and `SLH-DSA` (last checked: 2026-12-08, source: https://github.com/openssl/openssl/releases/tag/openssl-3.5.0); for Helm/K8s/WebPKI/CI, keep issuers/keys swappable until ecosystem support matures (for `cert-manager`, check `MLDSAPrivateKeys` feature gate and webhook TLS flags).

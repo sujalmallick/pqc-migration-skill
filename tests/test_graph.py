@@ -68,6 +68,27 @@ class TestGraphAndRisk(unittest.TestCase):
             self.assertTrue(r_mmd.stdout.startswith("flowchart LR"))
             self.assertIn("DO NOW", r_mmd.stdout)
 
+    def test_info_skipped_github_exposure_versioned_lib_and_mermaid_escape(self):
+        info_hit = {"rule": "crypto-libs", "category": "library", "severity": "INFO",
+                    "confidence": "medium", "path_type": "src", "file": "package.json", "line": 1}
+        ci_hit = {"rule": "codesign", "category": "signature", "severity": "MEDIUM",
+                  "confidence": "high", "path_type": "infra", "file": ".github/workflows/ci.yml", "line": 10}
+        self.assertEqual(graph.score_finding(info_hit)["bucket"], "SKIPPED")
+        self.assertEqual(graph.score_finding(ci_hit)["exposure"], "application")
+
+        rendered = graph.render_mermaid({
+            "nodes": [{"id": "file:a.py", "label": "a.py"}],
+            "edges": [{"from": "file:a.py", "to": "file:a.py", "relation": "imports_crypto", "symbol": 'foo"bar'}],
+        })
+        self.assertIn("foo#quot;bar", rendered)
+
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, "go.sum"), "w", encoding="utf-8") as fh:
+                fh.write("golang.org/x/crypto v0.32.0 h1:x=\n")
+            g = graph.build_graph([], d, 1)
+            lib_ids = [n["id"] for n in g["nodes"] if n["kind"] == "library"]
+            self.assertEqual(lib_ids, ["lib:golang:golang.org/x/crypto@v0.32.0"])
+
 
 if __name__ == "__main__":
     unittest.main()

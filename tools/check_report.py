@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Validate produced 7-block PQC migration chat reports."""
+"""Validate produced 7-block PQC migration chat reports and full reports."""
 import re
 import sys
 
@@ -15,6 +15,66 @@ REQUIRED_BLOCKS = [
 BANNED_PHRASES = ("quantum-safe", "quantum-proof", "clearly better", "unhackable")
 MAX_REPORT_LINES = 45
 MAX_DO_NOW_ITEMS = 5
+
+_UNSAFE_KEYGEN_RX = re.compile(
+    r"(?:openssl\s+rand[^\n]*>\s*\S+\.key\b|ssh-keygen[^\n]*-f\s+\S+)",
+    re.IGNORECASE,
+)
+_IDEMPOTENT_GUARD_RX = re.compile(r"\[\s*(?:!?\s*-[ef]|test\s+!?\s*-[ef])\b|test\s+!?\s*-[ef]\b")
+_SECRET_LEAK_RXS = (
+    ("bearer token", re.compile(r"\bBearer\s+(?!\[REDACTED\])[A-Za-z0-9._~+/=-]{8,}")),
+    ("passphrase", re.compile(r"(?i)\bpass(?:phrase|out)?\s*[:=]\s*(?!\[REDACTED\])\S+")),
+    (
+        "credential assignment",
+        re.compile(
+            r"(?i)\b[A-Z0-9_]*(?:SECRET|TOKEN|PASSWORD|PASSWD|API_KEY|PRIVATE_KEY|AUTH_KEY)\b"
+            r"\s*[:=]\s*(?!\[REDACTED\])(?:\"[^\"]+\"|'[^']+'|\S+)"
+        ),
+    ),
+    (
+        "private key header",
+        re.compile(
+            r"(?:-----BEGIN (?:RSA |EC |DSA |ENCRYPTED |OPENSSH )?PRIVATE KEY-----"
+            r"|-----BEGIN PGP PRIVATE KEY BLOCK-----)(?!\s*\[content hidden\])"
+        ),
+    ),
+)
+
+
+def _has_action_plan_table(text):
+    for line in text.splitlines():
+        s = line.strip()
+        if not (s.startswith("|") and s.endswith("|")):
+            continue
+        low = s.lower()
+        has_owner = "owner" in low
+        has_effort = "effort" in low
+        has_done = "done" in low or "completion" in low
+        has_reg = "regression" in low
+        if has_owner and has_effort and has_done and has_reg:
+            return True
+    return False
+
+
+def validate_full_report(text):
+    """Return a list of error strings for a full pqc-report-full.md report."""
+    errors = []
+    low = text.lower()
+    for phrase in BANNED_PHRASES:
+        if phrase in low:
+            errors.append(f"banned phrase found: {phrase!r}")
+
+    for lineno, line in enumerate(text.splitlines(), 1):
+        if _UNSAFE_KEYGEN_RX.search(line) and not _IDEMPOTENT_GUARD_RX.search(line):
+            errors.append(f"line {lineno}: unsafe non-idempotent key-gen command (guard with '[ -e <key> ] || ...')")
+        for label, rx in _SECRET_LEAK_RXS:
+            if rx.search(line):
+                errors.append(f"line {lineno}: possible unredacted secret ({label})")
+
+    if not _has_action_plan_table(text):
+        errors.append("missing action-plan table with Owner, Effort, Done/Completion, and Regression columns")
+
+    return errors
 
 
 def validate_report(text):
@@ -60,8 +120,12 @@ def validate_report(text):
 
 def main(argv=None):
     args = argv if argv is not None else sys.argv[1:]
+    full_mode = False
+    if "--full" in args:
+        full_mode = True
+        args = [a for a in args if a != "--full"]
     if len(args) != 1:
-        print("usage: python tools/check_report.py <report.md>", file=sys.stderr)
+        print("usage: python tools/check_report.py [--full] <report.md>", file=sys.stderr)
         return 2
     try:
         with open(args[0], "r", encoding="utf-8") as fh:
@@ -69,12 +133,13 @@ def main(argv=None):
     except OSError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
-    errs = validate_report(text)
+    errs = validate_full_report(text) if full_mode else validate_report(text)
     if errs:
         for e in errs:
             print(f"FAIL: {e}", file=sys.stderr)
         return 1
-    print(f"PASS: report valid ({len(text.splitlines())} lines)")
+    label = "full report" if full_mode else "report"
+    print(f"PASS: {label} valid ({len(text.splitlines())} lines)")
     return 0
 
 

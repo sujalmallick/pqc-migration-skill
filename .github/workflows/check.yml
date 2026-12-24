@@ -105,5 +105,6 @@ jobs:
             echo "Base branch origin/$BASE_REF does not have tools/check.py and tests/ yet; skipping base-checks until merged."
             exit 0
           fi
+          rm -rf tools tests
           git checkout "origin/$BASE_REF" -- tools/ tests/
           python tools/check.py --ci

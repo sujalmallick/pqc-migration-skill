@@ -128,6 +128,9 @@ python pqc-migration/scripts/scan_repo.py /path/to/repo --json
 python pqc-migration/scripts/scan_repo.py /path/to/repo --sarif   # SARIF 2.1.0 for GitHub Code Scanning
 python pqc-migration/scripts/scan_repo.py /path/to/repo --cbom    # CycloneDX 1.6 CBOM + lockfile deps
 python pqc-migration/scripts/scan_repo.py /path/to/repo --graph --graph-format mermaid  # Dependency graph & risk scores
+python pqc-migration/scripts/scan_repo.py /path/to/repo --write-baseline pqc-baseline.json  # Snapshot existing findings
+python pqc-migration/scripts/scan_repo.py /path/to/repo --baseline pqc-baseline.json --fail-on HIGH  # Fail only on new findings
+python pqc-migration/scripts/scan_repo.py /path/to/repo --diff origin/main --fail-on HIGH  # Scan only files changed since origin/main
 
 # Probe a live TLS endpoint (requires local OpenSSL 3.5+ to test X25519MLKEM768)
 python pqc-migration/scripts/check_tls.py https://example.com:443
@@ -135,7 +138,7 @@ python pqc-migration/scripts/check_tls.py https://example.com:443
 python pqc-migration/scripts/check_tls.py https://[::1]:443 --allow-private
 ```
 
-The scanner's `--json` and `--full` output modes are mutually exclusive. `--max-per-rule N` requires `--full` and a positive `N`; repeat `--exclude GLOB` to skip paths (a leading `./` is accepted). It skips common generated caches (`.pytest_cache`, `.mypy_cache`, `.ruff_cache`) and lockfiles such as `uv.lock`. Old-runtime findings include Node.js 6–20, Go 1.0–1.23, Ruby 2, and PHP 7 container image tags.
+The scanner's `--json` and `--full` output modes are mutually exclusive. `--max-per-rule N` requires `--full` and a positive `N`; repeat `--exclude GLOB` to skip paths (a leading `./` is accepted). It skips common generated caches (`.pytest_cache`, `.mypy_cache`, `.ruff_cache`) and lockfiles such as `uv.lock`. The `--cbom` and `--graph` lockfile inventories use the same default directory exclusions. Old-runtime findings include Node.js 6–20, Go 1.0–1.23, Ruby 2, and PHP 7 container image tags.
 
 IPv6 targets must be bracketed, for example `[::1]` or `https://[::1]:443`. Bare IPv6 targets return a usage error with a bracketing hint.
 
@@ -145,11 +148,11 @@ TLS connection/DNS errors, timeouts and other inconclusive probes report `ERROR`
 
 ## Agent Support
 
-Antigravity (`/pqc-migration`, `/pqc-scan`, `/pqc-tls`, `/pqc-expand`), Codex CLI (`$pqc-migration`), and GitHub Copilot (VS Code) have been live-tested end-to-end on Windows; other CLI slash commands and agent configurations remain **docs-verified, not live-tested**:
+Claude Code, Antigravity (`/pqc-migration`, `/pqc-scan`, `/pqc-tls`, `/pqc-expand`), Codex CLI (`$pqc-migration`), and GitHub Copilot (VS Code) have been live-tested end-to-end; other CLI slash commands and agent configurations remain **docs-verified, not live-tested**:
 
 | Agent | Format & Project Path | Docs-Verified | Live-Tested | Notes |
 | :--- | :--- | :--- | :--- | :--- |
-| **Claude Code** | `.claude/commands/*.md` | Yes (`code.claude.com`) | No | `disable-model-invocation: true` in `commands/claude/*.md` |
+| **Claude Code** | `.claude/commands/*.md` | Yes (`code.claude.com`) | Yes (end-to-end) | `disable-model-invocation: true` in `commands/claude/*.md`; live-tested on 805-file repo |
 | **Codex CLI** | `.codex/skills/pqc-migration/` | Yes (Codex docs) | Yes (end-to-end) | `allow_implicit_invocation: false` in `agents/openai.yaml`; `$pqc-migration` live-tested |
 | **Gemini CLI** | `.gemini/commands/pqc/*.toml` | Yes (`geminicli.com`) | No | Never installs into `.gemini/skills/` |
 | **Antigravity** | `.agents/skills/pqc-migration/` / `~/.gemini/config/skills/pqc-migration/` | Yes (`agy-customizations` / `migrate-workflows`) | Yes (end-to-end) | Full skill install (`SKILL.md`, `references/`, `scripts/`); `/pqc-scan`, `/pqc-tls`, `/pqc-expand` live-tested |
@@ -219,7 +222,7 @@ Antigravity (`/pqc-migration`, `/pqc-scan`, `/pqc-tls`, `/pqc-expand`), Codex CL
 \* `A`'s actionability is estimated from the Stage 1.5 0–5 blind score; `A` was not part of the 36-run 0–4 re-score.
 
 - **Scanner precision/recall:** Fresh un-tuned runs on `go-jose` (`4/4 = 100%` recall, `19/23 = 82.6%` precision) and `terraform-aws-cloudfront-s3-cdn` (`2/2 = 100%` recall, `4/4 = 100%` precision); `age` `src` precision remains **`9/13 = 69.2%` (a miss against the `80%` target)**.
-- **Slash-command live testing:** Antigravity's `/pqc-migration`, `/pqc-scan`, `/pqc-tls`, and `/pqc-expand` commands, Codex CLI's `$pqc-migration`, and GitHub Copilot (VS Code project path) have been live-tested end-to-end on Windows; the other CLI slash commands and agent configurations remain **docs-verified, not live-tested** (Claude Code `/pqc-scan`, Cursor, and Gemini CLI `/pqc:scan` were not live-invoked).
+- **Slash-command live testing:** Claude Code, Antigravity (`/pqc-migration`, `/pqc-scan`, `/pqc-tls`, `/pqc-expand`), Codex CLI (`$pqc-migration`), and GitHub Copilot (VS Code project path) have been live-tested end-to-end; the other CLI slash commands and agent configurations remain **docs-verified, not live-tested** (Cursor and Gemini CLI `/pqc:scan` were not live-invoked).
 
 ---
 

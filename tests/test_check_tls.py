@@ -102,14 +102,20 @@ class TestCheckTLS(unittest.TestCase):
         self.assertTrue(check_tls.is_private_target("localhost."))
 
     def test_private_target_requires_allow_private(self):
-        for priv in ("127.0.0.1", "10.0.0.1", "172.16.0.1", "192.168.1.1", "169.254.169.254", "::1", "fe80::1%eth0", "localhost"):
+        for priv in (
+            "127.0.0.1", "10.0.0.1", "172.16.0.1", "192.168.1.1",
+            "169.254.169.254", "100.64.0.1", "::ffff:100.64.0.1",
+            "::1", "fe80::1%eth0", "localhost",
+        ):
             self.assertTrue(check_tls.is_private_target(priv), priv)
-        for pub in ("example.com", "1.1.1.1", "2606:4700:4700::1111"):
+        for pub in ("example.com", "1.1.1.1", "93.184.216.34", "2606:4700:4700::1111"):
             self.assertFalse(check_tls.is_private_target(pub), pub)
 
         with mock.patch.object(sys, "argv", ["check_tls.py", "127.0.0.1:8443"]):
             self.assertEqual(check_tls.main(), 2)
         with mock.patch.object(sys, "argv", ["check_tls.py", "169.254.169.254"]):
+            self.assertEqual(check_tls.main(), 2)
+        with mock.patch.object(sys, "argv", ["check_tls.py", "100.64.0.1"]):
             self.assertEqual(check_tls.main(), 2)
         with mock.patch.object(sys, "argv", ["check_tls.py", "127.0.0.1:8443", "--allow-private", "--json"]):
             with mock.patch.object(check_tls, "check", return_value={"host": "127.0.0.1", "port": 8443, "verdict": "PQ_KEY_EXCHANGE_OK", "notes": []}):
@@ -198,6 +204,47 @@ class TestCheckTLS(unittest.TestCase):
         self.assertEqual(rc, 1)
         data = json.loads(buf.getvalue())
         self.assertEqual(data["origin"]["verdict"], "CLASSICAL_ONLY")
+
+    def test_extra_hybrid_group_and_p256_ca_warning(self):
+        secp_pq_out = (
+            "Negotiated TLS1.3 group: SecP256r1MLKEM768\n"
+            "New, TLSv1.3, Cipher is TLS_AES_256_GCM_SHA384\n"
+            "    Protocol  : TLSv1.3\n    Cipher    : TLS_AES_256_GCM_SHA384\n"
+            "-----BEGIN CERTIFICATE-----\nLEAF\n-----END CERTIFICATE-----\n"
+            "-----BEGIN CERTIFICATE-----\nP256CA\n-----END CERTIFICATE-----\n"
+        )
+        with mock.patch.object(check_tls.shutil, "which", return_value="openssl"):
+            with mock.patch.object(check_tls, "openssl_version", return_value=((3, 5, 0), "OpenSSL 3.5.0")):
+                with mock.patch.object(check_tls, "handshake", return_value=(0, secp_pq_out)) as hs:
+                    with mock.patch.object(
+                        check_tls,
+                        "parse_cert",
+                        side_effect=[
+                            {"subject": "CN=leaf.example", "cert_key_algorithm": "id-ecPublicKey", "cert_key_bits": 256, "cert_curve": "prime256v1"},
+                            {"subject": "CN=p256.ca", "cert_key_algorithm": "id-ecPublicKey", "cert_key_bits": 256, "cert_curve": "prime256v1"},
+                        ],
+                    ):
+                        res = check_tls.check("example.com", 443)
+        self.assertEqual(res["verdict"], "PQ_KEY_EXCHANGE_OK")
+        self.assertEqual(res["group"], "SecP256r1MLKEM768")
+        self.assertTrue(res.get("p256_ca_warning"))
+        self.assertTrue(any("P-256 CA" in n or "P-256 key" in n for n in res["notes"]))
+        self.assertIn("SecP256r1MLKEM768", hs.call_args.kwargs.get("groups", ""))
+
+        # P-256 leaf with RSA CA must NOT set p256_ca_warning
+        with mock.patch.object(check_tls.shutil, "which", return_value="openssl"):
+            with mock.patch.object(check_tls, "openssl_version", return_value=((3, 5, 0), "OpenSSL 3.5.0")):
+                with mock.patch.object(check_tls, "handshake", return_value=(0, secp_pq_out)):
+                    with mock.patch.object(
+                        check_tls,
+                        "parse_cert",
+                        side_effect=[
+                            {"subject": "CN=leaf.example", "cert_key_algorithm": "id-ecPublicKey", "cert_key_bits": 256, "cert_curve": "prime256v1"},
+                            {"subject": "CN=rsa.ca", "cert_key_algorithm": "rsaEncryption", "cert_key_bits": 2048},
+                        ],
+                    ):
+                        res_ok = check_tls.check("example.com", 443)
+        self.assertFalse(res_ok.get("p256_ca_warning"))
 
     def test_live_tls_optional(self):
         if os.environ.get("PQC_LIVE") != "1":

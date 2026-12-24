@@ -3,6 +3,8 @@
 import os
 import re
 
+from scan_paths import SKIP_DIRS
+
 _BASE_SCORE = {"HIGH": 70, "MEDIUM": 45, "LOW": 25, "INFO": 10}
 _EXPOSURE_BONUS = {"external": 20, "application": 10, "non_prod": -20}
 _CONF_BONUS = {"high": 10, "medium": 0, "low": -15}
@@ -16,7 +18,8 @@ def score_finding(finding):
     sev = finding.get("severity", "INFO")
     conf = finding.get("confidence", "medium")
 
-    if path_type == "infra":
+    rel_file = finding.get("file", "").replace("\\", "/")
+    if path_type == "infra" and not rel_file.startswith(".github/"):
         exposure = "external"
     elif path_type in ("tests", "docs", "vendored"):
         exposure = "non_prod"
@@ -32,7 +35,12 @@ def score_finding(finding):
     else:
         urgency = "inventory"
 
-    if conf == "low" or path_type in ("tests", "docs", "vendored") or rule in ("pqc-present", "tls-groups-pq"):
+    if (
+        conf == "low"
+        or path_type in ("tests", "docs", "vendored")
+        or rule in ("pqc-present", "tls-groups-pq")
+        or sev == "INFO"
+    ):
         bucket = "SKIPPED"
     elif urgency == "confidentiality_hndl" and sev in ("HIGH", "MEDIUM"):
         bucket = "DO NOW"
@@ -52,17 +60,10 @@ def score_finding(finding):
 
 
 def _collect_python_edges(repo_root, findings, skip_dirs):
-    scripts_dir = os.path.dirname(os.path.abspath(__file__))
-    import ast_python  # noqa: F401
     py_files = sorted({f["file"].replace("\\", "/") for f in findings if f["file"].endswith(".py")})
     if not py_files:
-        for dp, dns, fns in os.walk(repo_root, followlinks=False):
-            dns[:] = sorted(d for d in dns if d not in skip_dirs)
-            for fn in sorted(fns):
-                if fn.endswith(".py"):
-                    full = os.path.join(dp, fn)
-                    if not os.path.islink(full):
-                        py_files.append(os.path.relpath(full, repo_root).replace("\\", "/"))
+        return []
+    import ast_python  # noqa: F401
     edges = []
     seen = set()
     for rel in py_files:
@@ -89,11 +90,10 @@ def _collect_python_edges(repo_root, findings, skip_dirs):
                     "symbol": sym,
                     "line": ln,
                 })
-    del scripts_dir
     return edges
 
 
-def build_graph(findings, repo_root, files_scanned):
+def build_graph(findings, repo_root, files_scanned, skill_version="0.1.0-beta.6"):
     """Build deterministic cryptographic dependency graph and contextual risk summary."""
     import cbom
 
@@ -127,11 +127,10 @@ def build_graph(findings, repo_root, files_scanned):
             "risk_score": risk["risk_score"],
         })
 
-    skip_dirs = {".git", "node_modules", "venv", ".venv", "target", "vendor"}
-    deps = cbom.extract_lockfile_deps(repo_root, skip_dirs)
+    deps = cbom.extract_lockfile_deps(repo_root, SKIP_DIRS)
     for d in deps:
         lf_id = f"file:{d['lockfile']}"
-        lib_id = f"lib:{d['ecosystem']}:{d['name']}"
+        lib_id = f"lib:{d['ecosystem']}:{d['name']}@{d['version']}"
         if lf_id not in nodes:
             nodes[lf_id] = {"id": lf_id, "kind": "lockfile", "label": d["lockfile"]}
         if lib_id not in nodes:
@@ -149,7 +148,7 @@ def build_graph(findings, repo_root, files_scanned):
             "pqc_status": d["pqc_status"],
         })
 
-    for py_e in _collect_python_edges(repo_root, findings, skip_dirs):
+    for py_e in _collect_python_edges(repo_root, findings, SKIP_DIRS):
         if py_e["from"] not in nodes:
             nodes[py_e["from"]] = {"id": py_e["from"], "kind": "file", "label": py_e["from"][5:]}
         if py_e["to"] not in nodes:
@@ -166,6 +165,7 @@ def build_graph(findings, repo_root, files_scanned):
 
     return {
         "schema_version": 1,
+        "skill_version": skill_version,
         "files_scanned": files_scanned,
         "summary": {
             "nodes": len(node_list),
@@ -197,5 +197,6 @@ def render_mermaid(graph_data):
             lbl = e["pqc_status"]
         else:
             lbl = e.get("symbol", e["relation"])
+        lbl = str(lbl).replace('"', "#quot;")
         lines.append(f'    {src} -->|"{lbl}"| {dst}')
     return "\n".join(lines)

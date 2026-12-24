@@ -13,18 +13,39 @@ inputs:
     description: "Optional output path for SARIF 2.1.0 JSON"
     required: false
     default: ""
+  baseline:
+    description: "Optional baseline JSON file to suppress existing findings"
+    required: false
+    default: ""
+  diff:
+    description: "Optional git ref to scan only files changed since <ref>...HEAD"
+    required: false
+    default: ""
 runs:
   using: "composite"
   steps:
     - name: Run pqc-migration scan
       shell: bash
+      env:
+        INPUT_PATH: ${{ inputs.path }}
+        INPUT_FAIL_ON: ${{ inputs.fail-on }}
+        INPUT_SARIF_FILE: ${{ inputs.sarif-file }}
+        INPUT_BASELINE: ${{ inputs.baseline }}
+        INPUT_DIFF: ${{ inputs.diff }}
+        ACTION_PATH: ${{ github.action_path }}
       run: |
-        ARGS=("${{ inputs.path }}")
-        if [ -n "${{ inputs.fail-on }}" ]; then
-          ARGS+=(--fail-on "${{ inputs.fail-on }}")
+        ARGS=("$INPUT_PATH")
+        if [ -n "$INPUT_FAIL_ON" ]; then
+          ARGS+=(--fail-on "$INPUT_FAIL_ON")
         fi
-        if [ -n "${{ inputs.sarif-file }}" ]; then
-          python "${{ github.action_path }}/pqc-migration/scripts/scan_repo.py" "${ARGS[@]}" --sarif > "${{ inputs.sarif-file }}"
+        if [ -n "$INPUT_BASELINE" ]; then
+          ARGS+=(--baseline "$INPUT_BASELINE")
+        fi
+        if [ -n "$INPUT_DIFF" ]; then
+          ARGS+=(--diff "$INPUT_DIFF")
+        fi
+        if [ -n "$INPUT_SARIF_FILE" ]; then
+          python "$ACTION_PATH/pqc-migration/scripts/scan_repo.py" "${ARGS[@]}" --sarif > "$INPUT_SARIF_FILE"
         else
-          python "${{ github.action_path }}/pqc-migration/scripts/scan_repo.py" "${ARGS[@]}"
+          python "$ACTION_PATH/pqc-migration/scripts/scan_repo.py" "${ARGS[@]}"
         fi

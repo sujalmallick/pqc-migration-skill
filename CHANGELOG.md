@@ -1,14 +1,34 @@
 # Changelog
 
 ## Unreleased
-- `check_tls.py`: parse full certificate chain (`cert_chain` for leaf + intermediates) and add `--origin` to compare edge vs. origin TLS capabilities with shared SSRF/DNS-rebinding validation.
-- `tools/check_report.py` & `action.yml`: add 7-block report format validator (with good/bad fixtures) and reusable composite GitHub Action (`action.yml`) supporting SARIF upload.
-- `graph.py` / `scan_repo.py`: add `--graph` (`--graph-format json|mermaid`) cryptographic dependency graph builder and contextual risk scoring (`exposure`, `urgency`, `bucket`, `risk_score`).
-- `ast_python.py` / `scan_repo.py`: add stdlib Python `ast` pass to detect aliased crypto imports/calls, suppress docstring false positives, and extract Python import edges (with `SyntaxError` regex fallback).
-- `scan_repo.py`: add `curvePreferences` to `tls-groups` for Traefik `TLSOption` and Helm `.tpl` templates (`#14`).
-- `scan_repo.py` / `cbom.py`: add `--cbom` output mode generating CycloneDX 1.6 CBOM JSON with crypto-asset inventory and offline lockfile dependency-version extraction (`package-lock.json`, `Cargo.lock`, `go.sum`, `uv.lock`, `poetry.lock`, `composer.lock`).
-- `check_tls.py`: validate resolved IP addresses via `socket.getaddrinfo` (blocking DNS rebinding to private/loopback/link-local IPs unless `--allow-private` is passed) and pin the validated IP when invoking `openssl s_client`.
-- `scan_repo.py`: add `--sarif` output mode (SARIF 2.1.0 JSON for GitHub Code Scanning).
+
+## v0.1.0-beta.6 (2026-12-24)
+- **Performance & precision (`scan_repo.py`)**:
+  - Add zero-backtracking lowercase keyword prefilter (`_RULE_KEYWORDS`) and hoist per-file glob filtering + `ast_python` import, cutting total 6-repo scan time (`5,186` files) from `383.5s` to `~16.7s` single-pass (4 artifacts).
+  - Fix Go/Rust TLS precision: suppress Go `(*ecdsa.PublicKey).ECDH()` conversions, Go `tls.VersionTLS1[012]: "TLSv1..."` label maps, struct tags (`TLSMinVersion string`), `ciphers.TLSVersion(...)` wrappers, dynamic `CurvePreferences = append(..., var)` loops, `len(...CurvePreferences)` checks, `MinVersion: x.TLSMinVersion` pass-throughs, Rust enum wire-code match arms, quoted error strings, and CRD YAML `description:` lines; downgrade Go 1.24+ `MinVersion: tls.VersionTLS12` to `INFO`; add block-level `PQ_SUPPRESS`.
+  - Parse `package.json` dependency blocks only and skip `[package] name =` / `[workspace]` in `Cargo.toml`.
+  - Expand `classify_path()` for `.t` Cram/Perl tests (`#292`), `*_test.rs`, `benches/`, `bogo/`, `test-ca/`, `rustls-test/`, `rustls-provider-test/`, `make/config/pebble/`, `contrib/local-environment/`, `website/`, `manual/`, `*.svg`, and `*.d.ts`.
+  - Fix Go `token :=` redaction corruption and `key-files` double-slice redaction (`[content hidden]`).
+- **Recall, CBOM, graph & multi-output (`scan_repo.py`, `cbom.py`, `graph.py`, `ast_python.py`)**:
+  - Add recall for `aws_lc_rs::{agreement,kem,signature}`, `ring::{agreement,signature}`, `pki.GenerateECPrivateKey`/`GenerateRSAPrivateKey`, `jose` call sites, numeric WebAuthn COSE ID arrays, `INFO` `backup-upload` (including cloud storage SDKs), and Python `Ed25519`/`Ed448`/`X25519`/`X448` `PrivateKey.generate()`.
+  - Add simultaneous single-pass `--json-out`, `--cbom-out`, `--graph-out`, `--sarif-out` outputs, capped `skipped_files` (max 50/reason), and `skill_version` (`0.1.0-beta.6`) metadata across `SKILL.md` body, `--json-out`, CBOM, and Graph.
+  - `cbom.py`: omit `algorithmProperties` on non-`algorithm` CycloneDX 1.6 assets, split `pqc-present` (`signature` vs `kem`), anchor `PQC_READY_PKGS` matching, drop blanket `golang.org/x/crypto >= 0.31`, expand `CRYPTO_PKG_RX`, deduplicate `go.sum` and `library` components by `purl`, emit top-level `dependencies`, add `yarn.lock`, `pnpm-lock.yaml`, `Pipfile.lock`, and `Gemfile.lock` parsers, and enforce skip-dirs + symlink `commonpath` guards.
+  - `graph.py`: version `lib_id`, route `INFO` inventory to `SKIPPED`, stop marking `.github/` as `exposure="external"`, escape `"` in Mermaid edge labels, and skip redundant Python `os.walk` on non-Python repos.
+- **Security, tooling & skill guidance**:
+  - Eliminate shell injection in `action.yml` and block CGNAT (`100.64.0.0/10`) in `check_tls.py` (`#303`).
+  - Extract `references/report-template.md` and slim `SKILL.md` (`#287`); add `tools/check_report.py --full` validator (`#285`); add exposure-aware triage, idempotent key-gen/DR rules, and action-plan table columns (`#284`).
+  - Enforce YAML mapping structure for `SKILL.md` `metadata:` in `tools/check.py` (`#296`) with regression tests in `tests/test_frontmatter.py` (`#306`).
+
+## v0.1.0-beta.5 (2026-12-24)
+- **Security & TLS probing**:
+  - `check_tls.py`: validate resolved IPs via `socket.getaddrinfo` (blocking DNS rebinding to private/loopback/link-local IPs unless `--allow-private` is passed), pin validated IPs for `openssl s_client`, parse full `cert_chain`, add `--origin` edge-vs-origin comparison, probe extra hybrid PQ groups, and warn on P-256 CA certs.
+- **Inventory, AST, graph & CI outputs**:
+  - `scan_repo.py`: add `--sarif` (SARIF 2.1.0), `--cbom` (`cbom.py`, CycloneDX 1.6 + lockfile extractor), `--graph` (`graph.py`, dependency graph + contextual risk scoring), and `--write-baseline` / `--baseline` / `--diff <base>` PR ratchet mode.
+  - `ast_python.py`: stdlib Python `ast` pass to detect aliased crypto imports/calls, suppress docstring false positives, and extract import edges.
+  - `tools/check_report.py` & `action.yml`: 7-block report format validator and reusable composite GitHub Action supporting `baseline`, `diff`, and `sarif-file`.
+- **Rules & docs**:
+  - Expand `rsa-sign` for Go `crypto/x509` signature constants (`#198`), `tls-groups` for `curvePreferences` (`#14`), `classify_path()` for `e2e/` and `__fixtures__/` (`#260`), and `pqc-present` / `PQ_LINE` for 2025–2026 PQ tokens + updated NIST IR 8547 / HQC / `cryptography` 51.0 reference metadata.
+  - Update `README.md` and `agent-setup.md` with slash-command workflow and live-tested status for Claude Code (`#254`), Codex CLI (`#255`), and GitHub Copilot (`#256`).
 
 ## v0.1.0-beta.4 (2026-12-22)
 - **CLI & installer hardening**:

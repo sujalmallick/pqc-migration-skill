@@ -20,6 +20,8 @@ import sys
 from urllib.parse import urlsplit  # allowlist: parses host, port, and scheme from CLI target URL
 
 PQ_GROUP = "X25519MLKEM768"
+PQ_PROBE_GROUPS = "X25519MLKEM768:SecP256r1MLKEM768:SecP384r1MLKEM1024"
+P256_CURVES = {"prime256v1", "secp256r1", "p-256"}
 
 
 def run(cmd, stdin=b"", timeout=20):
@@ -128,7 +130,7 @@ def check(host, port, connect_host=None):
         return handshake(host, port, groups=grps)
 
     if can_test_pq:
-        rc, out = _hs(PQ_GROUP)
+        rc, out = _hs(PQ_PROBE_GROUPS)
         info = parse_handshake(out)
         if info.get("group") and "MLKEM" in info["group"].upper() and handshake_succeeded(info):
             result["verdict"] = "PQ_KEY_EXCHANGE_OK"
@@ -183,6 +185,16 @@ def check(host, port, connect_host=None):
                 f"Certificate key is {algo} ({result.get('cert_key_bits', '?')} bit): classical. "
                 "That is expected today: PQ certificates are not supported by mainstream browsers yet. "
                 "Authentication is the less urgent half of the migration.")
+        for ca_cert in chain[1:]:
+            curve = str(ca_cert.get("cert_curve", "")).lower()
+            if curve in P256_CURVES:
+                ca_label = ca_cert.get("subject", "intermediate CA")
+                result["p256_ca_warning"] = True
+                result["notes"].append(
+                    f"Warning: CA certificate '{ca_label}' uses a P-256 key ({ca_cert.get('cert_curve')}). "
+                    "Windows Trusted Root Program (Feb 23, 2027) and Chrome/Edge (Mar 15, 2027) plan to "
+                    "reject certificate chains containing P-256 CA keys (verify with your CA).")
+                break
     return result
 
 
@@ -201,6 +213,7 @@ def _is_non_public_addr(addr):
         or addr.is_reserved
         or addr.is_unspecified
         or addr.is_multicast
+        or not addr.is_global
     )
 
 
