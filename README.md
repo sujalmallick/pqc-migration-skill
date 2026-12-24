@@ -26,6 +26,11 @@ The ECC key inventory includes PyCryptodome's `Crypto.PublicKey.ECC` module
 and `from Crypto.PublicKey import ECC` imports. A bare `ECC.generate()` from
 an unrelated module does not identify a cryptographic dependency.
 
+The `dsa-keygen` rule flags DSA key or parameter generation in Python, Java,
+.NET, Node.js, and OpenSSL commands. For `openssl dsaparam`, it requires a literal
+parameter size or `-genkey`. It reports source and infrastructure matches as
+`MEDIUM`, with the scanner's usual downweighting for comments and docs.
+
 ---
 
 ## Triage Model
@@ -36,6 +41,42 @@ an unrelated module does not identify a cryptographic dependency.
 | **Plan** | Long-lived signatures (code/firmware/doc signing, internal CA roots), 10+ year secrets | Schedule and pick tech (`ML-DSA-65` / `SLH-DSA`) |
 | **Stay agile** | JWT signing, public TLS certificates, short-lived auth | Make algorithm configurable; wait for ecosystem |
 | **Ignore** | Symmetric crypto (`AES-256`, `SHA-2/3`, `HS256`), test fixtures, vendored code | Note and skip |
+
+---
+
+## Why Use `pqc-migration`?
+
+- **Focused triage, not regex noise:** Separates urgent confidentiality risks (TLS key exchange, RSA-OAEP / ECDH encryption exposed to "harvest now, decrypt later") from lower-urgency short-lived tokens (`RS256` JWTs) and skips symmetric primitives (`AES-256-GCM`, `SHA-256`, `HS256`).
+- **Saves AI tokens and avoids overclaiming:** In benchmarks (below), structured scanning + triage reduces average input tokens by **~68%** (`64.1k` vs `203.1k` unguided) with **0 false alarms** and **0 overclaiming**.
+- **Zero dependencies & CI-friendly:** Runs offline with Python 3.8+ stdlib only, supports `.pqcignore` (with required `# <reason>` audit trail), `--fail-on`, and `--json` output.
+
+### Example: How It Helps on a Real Codebase
+
+Running the scanner on `tests/fixtures/sample_repo` (which contains an Nginx config, a Go RSA key generator, a Node.js JWT signer, and symmetric AES-GCM code):
+
+```bash
+python pqc-migration/scripts/scan_repo.py tests/fixtures/sample_repo
+```
+
+```text
+# PQC readiness scan
+
+Files scanned: 4  |  Unique findings: 5  |  HIGH: 3  MEDIUM: 2  LOW: 0  INFO: 0
+
+- **[HIGH] kex-ecdh** (infra:1): `nginx.conf:2`
+- **[HIGH] tls-groups** (infra:1): `nginx.conf:2`
+- **[HIGH] tls-protocols** (infra:1): `nginx.conf:1`
+- **[MEDIUM] jwt-sig** (src:1): `jwt.js:1`
+- **[MEDIUM] rsa-keygen** (src:1): `app.go:3`
+
+_Heuristic scan: review each hit in context before acting._
+```
+
+**What this gives your team immediately:**
+1. **`nginx.conf` (`HIGH` — Do now):** TLS protocol and group settings (`TLSv1.2`, `X25519:P-256`) are flagged at the top so you prioritize enabling TLS 1.3 + `X25519MLKEM768` first.
+2. **`app.go` (`MEDIUM` — Inventory):** Classical RSA key generation is inventoried without blocking symmetric `AES-256-GCM` code (which is cleanly skipped).
+3. **`jwt.js` (`MEDIUM` — Stay agile):** Short-lived `RS256` JWT signing is separated from urgent confidentiality fixes so you keep algorithms configurable instead of chasing false alarms.
+4. **Live verification:** After updating Nginx, `python pqc-migration/scripts/check_tls.py https://your-host:443` verifies whether `X25519MLKEM768` is actually negotiated on the wire.
 
 ---
 
@@ -61,10 +102,16 @@ python pqc-migration/scripts/install_commands.py --agent claude --dest /path/to/
 
 Use a project directory for `--dest`. The installer creates it if needed and exits with status 2 if the path is empty, whitespace-only, or points to a file.
 
-Commands:
-- `/pqc-scan [path]` (`/pqc:scan` in Gemini CLI, `$pqc-migration` in Codex): Audit a repository and deliver a migration plan.
-- `/pqc-tls <host[:port] | https://host:port>` (`/pqc:tls`): Probe a live server for hybrid `X25519MLKEM768` key exchange.
-- `/pqc-expand <BLOCK>` (`/pqc:expand`): Expand one block (`VERDICT`, `DO NOW`, `PLAN LATER`, `KEEP FLEXIBLE`, `SKIPPED`, `VERIFY`, `NOT CHECKED`) from the last report.
+#### Slash Commands (When & How to Use)
+
+| Command | Gemini CLI / Codex | When to use | Example |
+| :--- | :--- | :--- | :--- |
+| `/pqc-scan [path]` | `/pqc:scan [path]` / `$pqc-migration` | First-time audit of a repo (or subfolder); writes `pqc-report-full.md` and outputs a ~25-line 7-block migration plan. | `/pqc-scan .` |
+| `/pqc-tls <target>` | `/pqc:tls <target>` | After enabling TLS 1.3 + `X25519MLKEM768` on Nginx/Caddy/HAProxy/CDN, or to check any live endpoint. | `/pqc-tls https://example.com:443` |
+| `/pqc-expand <BLOCK>` | `/pqc:expand <BLOCK>` | Follow-up after `/pqc-scan` to drill into one block (`VERDICT`, `DO NOW`, `PLAN LATER`, `KEEP FLEXIBLE`, `SKIPPED`, `VERIFY`, `NOT CHECKED`) with file-by-file fixes. | `/pqc-expand DO NOW` |
+| `/pqc-migration` | *(Antigravity / Agent Skills)* | General PQC readiness or migration questions in agents that support Agent Skills discovery. | `/pqc-migration audit auth/` |
+
+**Recommended workflow:** Run `/pqc-scan .` first to get the prioritized 7-block summary and `pqc-report-full.md`, follow up with `/pqc-expand DO NOW` for concrete fixes on the highest-risk items, and run `/pqc-tls https://your-host:443` after deploying TLS changes to verify `X25519MLKEM768` on the wire.
 
 ### 3. Run the Scripts Directly
 
@@ -78,6 +125,9 @@ python pqc-migration/scripts/scan_repo.py /path/to/repo
 python pqc-migration/scripts/scan_repo.py /path/to/repo --ignore-file /trusted/ci.pqcignore
 python pqc-migration/scripts/scan_repo.py /path/to/repo --full
 python pqc-migration/scripts/scan_repo.py /path/to/repo --json
+python pqc-migration/scripts/scan_repo.py /path/to/repo --sarif   # SARIF 2.1.0 for GitHub Code Scanning
+python pqc-migration/scripts/scan_repo.py /path/to/repo --cbom    # CycloneDX 1.6 CBOM + lockfile deps
+python pqc-migration/scripts/scan_repo.py /path/to/repo --graph --graph-format mermaid  # Dependency graph & risk scores
 
 # Probe a live TLS endpoint (requires local OpenSSL 3.5+ to test X25519MLKEM768)
 python pqc-migration/scripts/check_tls.py https://example.com:443
@@ -95,16 +145,16 @@ TLS connection/DNS errors, timeouts and other inconclusive probes report `ERROR`
 
 ## Agent Support
 
-Antigravity (`/pqc-migration`, `/pqc-scan`, `/pqc-tls`, `/pqc-expand`) has been live-tested end-to-end on Windows; other CLI slash commands and agent configurations remain **docs-verified, not live-tested**:
+Antigravity (`/pqc-migration`, `/pqc-scan`, `/pqc-tls`, `/pqc-expand`), Codex CLI (`$pqc-migration`), and GitHub Copilot (VS Code) have been live-tested end-to-end on Windows; other CLI slash commands and agent configurations remain **docs-verified, not live-tested**:
 
 | Agent | Format & Project Path | Docs-Verified | Live-Tested | Notes |
 | :--- | :--- | :--- | :--- | :--- |
 | **Claude Code** | `.claude/commands/*.md` | Yes (`code.claude.com`) | No | `disable-model-invocation: true` in `commands/claude/*.md` |
-| **Codex CLI** | `.codex/skills/pqc-migration/` | Yes (Codex docs) | No | `allow_implicit_invocation: false` in `agents/openai.yaml` |
+| **Codex CLI** | `.codex/skills/pqc-migration/` | Yes (Codex docs) | Yes (end-to-end) | `allow_implicit_invocation: false` in `agents/openai.yaml`; `$pqc-migration` live-tested |
 | **Gemini CLI** | `.gemini/commands/pqc/*.toml` | Yes (`geminicli.com`) | No | Never installs into `.gemini/skills/` |
 | **Antigravity** | `.agents/skills/pqc-migration/` / `~/.gemini/config/skills/pqc-migration/` | Yes (`agy-customizations` / `migrate-workflows`) | Yes (end-to-end) | Full skill install (`SKILL.md`, `references/`, `scripts/`); `/pqc-scan`, `/pqc-tls`, `/pqc-expand` live-tested |
 | **Cursor** | `.cursor/commands/*.md` | Yes (Cursor docs) | No | Command files only |
-| **GitHub Copilot** | `.github/prompts/*.prompt.md` | Project path yes | No | Global IDE profile path unverified |
+| **GitHub Copilot** | `.github/prompts/*.prompt.md` | Project path yes | Yes (project path) | Global IDE profile path unverified |
 | **Windsurf** | `.windsurf/workflows/*.md` | Project path yes | No | Global path unverified |
 | **Cline** | `.clinerules/workflows/*.md` | Project path yes | No | Global path unverified |
 | **Roo Code** | `.roo/commands/*.md` | Yes (Roo Code docs) | No | Command files only |
@@ -169,7 +219,7 @@ Antigravity (`/pqc-migration`, `/pqc-scan`, `/pqc-tls`, `/pqc-expand`) has been 
 \* `A`'s actionability is estimated from the Stage 1.5 0–5 blind score; `A` was not part of the 36-run 0–4 re-score.
 
 - **Scanner precision/recall:** Fresh un-tuned runs on `go-jose` (`4/4 = 100%` recall, `19/23 = 82.6%` precision) and `terraform-aws-cloudfront-s3-cdn` (`2/2 = 100%` recall, `4/4 = 100%` precision); `age` `src` precision remains **`9/13 = 69.2%` (a miss against the `80%` target)**.
-- **Slash-command live testing:** Antigravity's `/pqc-migration`, `/pqc-scan`, `/pqc-tls`, and `/pqc-expand` commands have been live-tested end-to-end on Windows; the other CLI slash commands and agent configurations remain **docs-verified, not live-tested** (Claude Code `/pqc-scan` and Gemini CLI `/pqc:scan` were not live-invoked).
+- **Slash-command live testing:** Antigravity's `/pqc-migration`, `/pqc-scan`, `/pqc-tls`, and `/pqc-expand` commands, Codex CLI's `$pqc-migration`, and GitHub Copilot (VS Code project path) have been live-tested end-to-end on Windows; the other CLI slash commands and agent configurations remain **docs-verified, not live-tested** (Claude Code `/pqc-scan`, Cursor, and Gemini CLI `/pqc:scan` were not live-invoked).
 
 ---
 

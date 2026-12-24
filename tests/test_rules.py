@@ -1,4 +1,6 @@
+import json
 import os
+import subprocess
 import sys
 import unittest
 
@@ -32,6 +34,55 @@ class TestRules(unittest.TestCase):
             got_neg = {f["rule"] for f in findings_neg}
             self.assertNotIn(rid, got_neg, f"neg/ fixture for {rid} unexpectedly triggered {rid}")
 
+    def test_dsa_keygen_json_findings(self):
+        pos_dir = os.path.join(FIXTURES_DIR, "dsa-keygen", "pos")
+        proc = subprocess.run(
+            [sys.executable, os.path.join(SCRIPTS_DIR, "scan_repo.py"), pos_dir, "--json"],
+            capture_output=True, encoding="utf-8", timeout=30,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        report = json.loads(proc.stdout)
+        self.assertEqual(report["schema_version"], 1)
+        cases = (
+            ("dsa.py", [1, 2], "MEDIUM", "high"),
+            ("Dsa.java", [1, 2], "MEDIUM", "high"),
+            ("Dsa.cs", [1, 2], "MEDIUM", "high"),
+            ("dsa.js", [1, 2], "MEDIUM", "high"),
+            ("gen.sh", [1, 2, 3, 4, 5], "MEDIUM", "high"),
+            ("comment.py", [1], "INFO", "low"),
+            ("guide.md", [1], "INFO", "low"),
+        )
+        self.assertEqual(report["files_scanned"], len(cases))
+        for filename, lines, severity, confidence in cases:
+            with self.subTest(file=filename):
+                findings = [f for f in report["findings"] if f["file"] == filename]
+                self.assertEqual(len(findings), 1, findings)
+                finding = findings[0]
+                self.assertEqual(finding["rule"], "dsa-keygen")
+                self.assertEqual(finding["category"], "key-generation")
+                self.assertEqual(finding["severity"], severity)
+                self.assertEqual(finding["confidence"], confidence)
+                self.assertEqual(finding["line"], lines[0])
+                self.assertEqual(finding["lines"], lines)
+                self.assertEqual(finding["count"], len(lines))
+
+    def test_dsa_keygen_ignores_unrelated_apis_and_names(self):
+        neg_dir = os.path.join(FIXTURES_DIR, "dsa-keygen", "neg")
+        findings, scanned = scan_repo.scan(neg_dir, [])
+        self.assertEqual(scanned, 7)
+        self.assertNotIn("dsa-keygen", {f["rule"] for f in findings})
+
+    def test_dsa_private_key_marker_is_key_material(self):
+        fixtures = os.path.join(FIXTURES_DIR, "key-files", "pos")
+        findings, _ = scan_repo.scan(fixtures, [])
+        dsa_findings = [f for f in findings if f["file"] == "dsa.pem"]
+        self.assertEqual(len(dsa_findings), 1)
+        finding = dsa_findings[0]
+        self.assertEqual(finding["rule"], "key-files")
+        self.assertEqual(finding["category"], "key-material")
+        self.assertEqual(finding["severity"], "INFO")
+        self.assertTrue(finding["snippet"].endswith(" [content hidden]"))
+
     def test_old_runtime_matches_from_with_platform_flag(self):
         import tempfile
         cases = (
@@ -49,18 +100,31 @@ class TestRules(unittest.TestCase):
                 else:
                     self.assertNotIn("old-runtime", got, f"--platform FROM wrongly flagged; got {got}")
 
+    def test_old_runtime_scans_dockerfile_extension(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            with open(os.path.join(tmp, "app.dockerfile"), "w", encoding="utf-8") as fh:
+                fh.write("FROM python:3.8-slim\n")
+            findings, _ = scan_repo.scan(tmp, [])
+            got = {(f["file"], f["rule"]) for f in findings}
+            self.assertIn(("app.dockerfile", "old-runtime"), got,
+                          f"*.dockerfile not scanned for old-runtime; got {got}")
+
     def test_crypto_libs_rust_node_and_no_redos(self):
         import time
         pos_findings, _ = scan_repo.scan(os.path.join(FIXTURES_DIR, "crypto-libs", "pos"), [])
         by_file = {f["file"]: f for f in pos_findings if f["rule"] == "crypto-libs"}
-        self.assertEqual(by_file["Cargo.toml"]["lines"], [2, 3, 4, 5, 6])
-        self.assertEqual(by_file["package.json"]["lines"], [3, 4])
+        self.assertEqual(by_file["Cargo.toml"]["lines"], [2, 3, 4, 5, 6, 7])
+        self.assertEqual(by_file["package.json"]["lines"], [3, 4, 5, 6])
 
         crypto_rx = next(rx for rid, _, _, rx, _, _ in scan_repo.COMPILED if rid == "crypto-libs")
         for line in ('ring = "0.17"', 'p256 = "0.13"', 'p384 = "0.13"', 'ed25519-dalek = "2.1"',
-                     'jsonwebtoken = "9.3"', '"node-forge": "^1.3.1"'):
+                     'jsonwebtoken = "9.3"', '"node-forge": "^1.3.1"',
+                    'k256 = "0.13"', '"elliptic": "^6.5.4"', '"tweetnacl": "^1.0.3"'):
             self.assertIsNotNone(crypto_rx.search(line), f"missed: {line}")
-        for line in ('spring = "1.0"', 'string = "1.0"', 'ring-buffer = "1.0"'):
+        for line in ('spring = "1.0"', 'string = "1.0"', 'ring-buffer = "1.0"',
+                    'my-k256-utils = "1.0"', '"elliptic-curve-docs": "^1.0.0"',
+                     '"my-tweetnacl-utils": "^1.0.0"'):
             self.assertIsNone(crypto_rx.search(line), f"false positive: {line}")
 
         long_line = "a" * 1950 + ' = "1.0"'
@@ -75,6 +139,15 @@ class TestRules(unittest.TestCase):
                       f"x25519_dalek import not flagged as kex-ecdh; kex.rs got {rs_rules}")
         neg_findings, _ = scan_repo.scan(os.path.join(FIXTURES_DIR, "kex-ecdh", "neg"), [])
         self.assertNotIn("kem.rs", [f["file"] for f in neg_findings if f["rule"] == "kex-ecdh"])
+
+    def test_kex_ecdh_matches_node_diffie_hellman(self):
+        pos_findings, _ = scan_repo.scan(os.path.join(FIXTURES_DIR, "kex-ecdh", "pos"), [])
+        js_lines = sorted(n for f in pos_findings
+                          if f["file"] == "dh_node.js" and f["rule"] == "kex-ecdh" for n in f["lines"])
+        self.assertEqual(js_lines, [3, 4],
+                         f"crypto.createDiffieHellman / crypto.diffieHellman not flagged; dh_node.js got lines {js_lines}")
+        neg_findings, _ = scan_repo.scan(os.path.join(FIXTURES_DIR, "kex-ecdh", "neg"), [])
+        self.assertNotIn("hash_node.js", [f["file"] for f in neg_findings if f["rule"] == "kex-ecdh"])
 
     def test_rsa_sign_skips_public_key_lines(self):
         neg_findings, _ = scan_repo.scan(os.path.join(FIXTURES_DIR, "rsa-sign", "neg"), [])
@@ -136,6 +209,37 @@ class TestRules(unittest.TestCase):
         neg_files = {f["file"] for f in neg_findings if f["rule"] == "old-runtime"}
         self.assertNotIn("Dockerfile.ruby", neg_files)
         self.assertNotIn("Dockerfile.php", neg_files)
+
+    def test_java_ec_gen_parameter_spec(self):
+        pos_findings, _ = scan_repo.scan(os.path.join(FIXTURES_DIR, "ecc-keygen", "pos"), [])
+        self.assertIn("ecc-keygen", [f["rule"] for f in pos_findings if f["file"] == "EcSpec.java"])
+        neg_findings, _ = scan_repo.scan(os.path.join(FIXTURES_DIR, "ecc-keygen", "neg"), [])
+        self.assertNotIn("ecc-keygen", [f["rule"] for f in neg_findings if f["file"] == "KemSpec.java"])
+
+    def test_rust_rustls_tls12(self):
+        pos_findings, _ = scan_repo.scan(os.path.join(FIXTURES_DIR, "tls-protocols", "pos"), [])
+        self.assertIn("tls-protocols", [f["rule"] for f in pos_findings if f["file"] == "rustls_tls12.rs"])
+        neg_findings, _ = scan_repo.scan(os.path.join(FIXTURES_DIR, "tls-protocols", "neg"), [])
+        self.assertNotIn("tls-protocols", [f["rule"] for f in neg_findings if f["file"] == "rustls_tls13.rs"])
+
+    def test_go_ecdsa_and_ed25519_sign(self):
+        pos_findings, _ = scan_repo.scan(os.path.join(FIXTURES_DIR, "rsa-sign", "pos"), [])
+        go = next(f for f in pos_findings if f["rule"] == "rsa-sign" and f["file"] == "go_ecdsa_ed25519.go")
+        self.assertEqual(go["lines"], [10, 11, 12])
+        neg_findings, _ = scan_repo.scan(os.path.join(FIXTURES_DIR, "rsa-sign", "neg"), [])
+        self.assertNotIn("rsa-sign", [f["rule"] for f in neg_findings if f["file"] == "go_hmac.go"])
+
+    def test_traefik_tlsoption_curve_preferences_and_helm_tpl(self):
+        pos_findings, _ = scan_repo.scan(os.path.join(FIXTURES_DIR, "tls-groups", "pos"), [])
+        self.assertIn("tls-groups", [f["rule"] for f in pos_findings if f["file"] == "traefik_tlsoption.yaml"])
+        neg_findings, _ = scan_repo.scan(os.path.join(FIXTURES_DIR, "tls-groups", "neg"), [])
+        self.assertNotIn("tls-groups", [f["rule"] for f in neg_findings if f["file"] == "traefik_pq.yaml"])
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            with open(os.path.join(tmp, "_tls.tpl"), "w", encoding="utf-8") as fh:
+                fh.write("curvePreferences:\n  - CurveP256\n")
+            tpl_findings, _ = scan_repo.scan(tmp, [])
+            self.assertIn("tls-groups", [f["rule"] for f in tpl_findings if f["file"] == "_tls.tpl"])
 
 
 if __name__ == "__main__":

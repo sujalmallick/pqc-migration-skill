@@ -30,6 +30,7 @@ SKIP_DIRS = {
 SKIP_FILES = {
     "package-lock.json", "yarn.lock", "pnpm-lock.yaml", "poetry.lock", "Pipfile.lock",
     "go.sum", "Cargo.lock", "composer.lock", "Gemfile.lock", "uv.lock",
+    "pqc-report-full.md",
     "bun.lock", "Podfile.lock", "Package.resolved", "pubspec.lock", "mix.lock",
 }
 MAX_BYTES = 1_000_000
@@ -40,19 +41,19 @@ MANIFESTS = ["package.json", "requirements*.txt", "pyproject.toml", "Pipfile",
              "setup.py", "setup.cfg",
              "go.mod", "pom.xml", "build.gradle*", "Cargo.toml", "Gemfile",
              "composer.json", "*.csproj", "Directory.Packages.props"]
-DOCKER_FILES = ["Dockerfile*", "Containerfile*", "docker-compose*.yml", "docker-compose*.yaml"]
+DOCKER_FILES = ["Dockerfile*", "*.dockerfile", "Containerfile*", "docker-compose*.yml", "docker-compose*.yaml"]
 
 # (id, category, severity, regex, note, optional filename globs)
 RULES = [
     # ---- Key exchange (HNDL: highest priority) ----
     ("kex-ecdh", "key-exchange", "HIGH",
-     r"(\b(?:createECDH|createDiffieHellman|ECDH|ECDiffieHellman|X25519|x25519|x25519_dalek|dh\.generate_parameters|KeyAgreement\.getInstance)\b|crypto/ecdh|\becdh\.(?:P256|P384|P521)\(\))",
+     r"(\b(?:createECDH|createDiffieHellman|ECDH|ECDiffieHellman|X25519|x25519|x25519_dalek|dh\.generate_parameters|KeyAgreement\.getInstance)\b|crypto/ecdh|\becdh\.(?:P256|P384|P521)\(\)|\bcrypto\.diffieHellman\b)",
      "Classical key agreement. Use a hybrid (X25519MLKEM768) or ML-KEM instead.", None),
     ("tls-groups", "key-exchange", "HIGH",
-     r"(ssl_ecdh_curve|ssl_conf_command\s+Groups|SSLOpenSSLConfCmd\s+Groups|ecdhCurve|ecdh_curves|CurvePreferences|supported_groups|^\s*curves\s+[A-Za-z0-9:_-]+|\bcurves\s+(?:X25519|P-256|P-384|P-521|prime256v1|secp\d+r\d|ffdhe\d+|X448)\b)",
+     r"(ssl_ecdh_curve|ssl_conf_command\s+Groups|SSLOpenSSLConfCmd\s+Groups|ecdhCurve|ecdh_curves|CurvePreferences|curvePreferences|supported_groups|^\s*curves\s+[A-Za-z0-9:_-]+|\bcurves\s+(?:X25519|P-256|P-384|P-521|prime256v1|secp\d+r\d|ffdhe\d+|X448)\b)",
      "TLS group/curve config. Make sure X25519MLKEM768 is listed first (needs TLS 1.3 + OpenSSL 3.5+/BoringSSL/Go 1.24+).", None),
     ("tls-protocols", "key-exchange", "HIGH",
-     r"(ssl_protocols[^;\n]*|(min_?version|MinVersion|tls_minimum_protocol_version|minProtocolVersion|ssl-min-ver)[^\n]*TLS[^\n]*|MaxVersion\s*[:=]\s*[^\n]*(?:VersionTLS1[012]\b|TLSv?1[._][012]\b|Tls1[012]\b|TLS1_[012]\b)|ssl_min_version[^\n]*|nginx\.ingress\.kubernetes\.io/ssl-protocols[^\n]*|protocols\s+tls1\.[012]\b|TLSv1\.[012]\b|TLSv1_[012]\b|TLSv1\.2\b|TLS1_(?:[12]_)?VERSION\b|\bSslProtocols\.Tls1[012]?\b)",
+     r"(ssl_protocols[^;\n]*|(min_?version|MinVersion|tls_minimum_protocol_version|minProtocolVersion|ssl-min-ver)[^\n]*TLS[^\n]*|MaxVersion\s*[:=]\s*[^\n]*(?:VersionTLS1[012]\b|TLSv?1[._][012]\b|Tls1[012]\b|TLS1_[012]\b)|ssl_min_version[^\n]*|nginx\.ingress\.kubernetes\.io/ssl-protocols[^\n]*|protocols\s+tls1\.[012]\b|TLSv1\.[012]\b|TLSv1_[012]\b|TLSv1\.2\b|TLS1_(?:[12]_)?VERSION\b|\bSslProtocols\.Tls1[012]?\b|\brustls::version::TLS1[012]\b)",
      "TLS version config without TLS 1.3. Hybrid PQ key exchange only works on TLS 1.3: enable it.", None),
 
     ("tls-policy", "key-exchange", "LOW",
@@ -72,21 +73,36 @@ RULES = [
      r"(\bopenpgp\.Encrypt|\bopenpgp\.ReadMessage|go-crypto/openpgp|\bopenpgpjs\b|\bPGPainless\b|org\.bouncycastle\.openpgp|\bpython-gnupg\b|\bgnupg\.GPG\b|\bgpg\s+(?:-e|--encrypt|-d|--decrypt)\b)",
      "OpenPGP/GPG encryption uses classical RSA/ECC keys. Harvestable. Plan migration to ML-KEM or PQ age.", None),
 
-    # ---- Key generation (RSA / ECC) ----
+    # ---- Key generation (RSA / ECC / DSA) ----
     ("rsa-keygen", "key-generation", "MEDIUM",
      r"(rsa\.generate_private_key|RSA\.generate|rsa\.GenerateKey|generateKeyPair(Sync)?\(\s*[\"']rsa|KeyPairGenerator\.getInstance\(\s*[\"']RSA|openssl\s+genrsa|openssl\s+genpkey[^\n]*?-algorithm\s+(?i:RSA)\b|-newkey\s+rsa|rsa:\d{3,4}|ssh-keygen[^\n]*-t\s+rsa|NodeRSA|node-rsa|RSA_generate_key|RSACryptoServiceProvider|RSA\.Create|openssl_pkey_new|OpenSSL::PKey::RSA|RsaPrivateKey::new|RsaKeyPairGenerator)",
      "RSA key generation. Inventory what the key protects and plan a PQ replacement (see references).", None),
     ("ecc-keygen", "key-generation", "MEDIUM",
      r"(\bCrypto\.PublicKey\.ECC\b|\bfrom\s+Crypto\.PublicKey\s+import\s+ECC\b|"
-     r"ec\.generate_private_key|ecdsa\.GenerateKey|elliptic\.P(256|384|521)|KeyPairGenerator\.getInstance\(\s*[\"'](?:EC|Ed25519|Ed448|EdDSA)|ed25519\.GenerateKey|Ed25519PrivateKey|generateKeyPair(Sync)?\(\s*[\"'](ec|ed25519)|openssl\s+ecparam|openssl\s+genpkey[^\n]*?-algorithm\s+(?i:EC|ED25519|X25519)\b|OpenSSL::PKey::EC\.(?:generate|new)\s*\(|ECDsa\.Create|p256::|p384::|SigningKey::random|ssh-keygen[^\n]*-t\s+(ecdsa|ed25519))",
+     r"ec\.generate_private_key|ecdsa\.GenerateKey|elliptic\.P(256|384|521)|KeyPairGenerator\.getInstance\(\s*[\"'](?:EC|Ed25519|Ed448|EdDSA)|"
+     r"\bECGenParameterSpec\b|ed25519\.GenerateKey|Ed25519PrivateKey|generateKeyPair(Sync)?\(\s*[\"'](ec|ed25519)|openssl\s+ecparam|openssl\s+genpkey[^\n]*?-algorithm\s+(?i:EC|ED25519|X25519)\b|OpenSSL::PKey::EC\.(?:generate|new)\s*\(|ECDsa\.Create|p256::|p384::|SigningKey::random|ssh-keygen[^\n]*-t\s+(ecdsa|ed25519))",
      "Elliptic-curve keys are also broken by Shor's algorithm. Treat like RSA.", None),
+    ("dsa-keygen", "key-generation", "MEDIUM",
+     r"(?:\bdsa\s*\.\s*generate_(?:private_key|parameters)\s*\("
+     r"|(?<![\w$])KeyPairGenerator\s*\.\s*getInstance\s*\(\s*\"(?i:DSA)\"(?=\s*(?:[,)]|$))"
+     r"|\bnew\s+(?:System\s*\.\s*Security\s*\.\s*Cryptography\s*\.\s*)?DSACryptoServiceProvider\s*\("
+     r"|\bDSA\s*\.\s*Create\s*\("
+     r"|(?<![\w$])generateKeyPair(?:Sync)?\s*\(\s*(?:'dsa'|\"dsa\")(?=\s*(?:[,)]|$))"
+     # Skip dsaparam option values before looking for a generation argument.
+     r"|(?<![\w.-])openssl\s+(?:gendsa|dsaparam"
+     r"(?:\s+-(?:(?:in|out|inform|outform|rand|writerand|engine|provider(?:-path)?|provparam|propquery)\s+"
+     r"(?:\"(?:\\.|[^\"\\])*\"|'[^']*'|(?:\\.|[^\s;&|<>()\"'`#\\])+)"
+     r"|noout|text|verbose|quiet|C))*"
+     r"\s+(?:-genkey|[0-9]+|\"[0-9]+\"|'[0-9]+'))(?=$|[\s;&|<>()\"'`]))",
+     "DSA key or parameter generation. Inventory the signing use and plan a post-quantum replacement.", None),
 
     # ---- Signatures ----
     ("jwt-sig", "signature", "MEDIUM",
      r"\b(RS256|RS384|RS512|PS256|PS384|PS512|ES256|ES384|ES512|EdDSA)\b",
      "JWT/JOSE signature algorithm. Short-lived auth tokens: lower urgency. Keep the algorithm configurable.", None),
     ("rsa-sign", "signature", "MEDIUM",
-     r"(SignPKCS1v15|VerifyPKCS1v15|SignPSS|VerifyPSS|\bpadding\.PSS\b|SHA\d+withRSA|SHA\d+withECDSA|createSign\(|createVerify\(|RSA_sign|rsa\.sign|rsa\.verify|Crypto\.Signature\.(?:pkcs1_15|pss)\b|from\s+Crypto\.Signature\s+import\s+(?:[^\n#]*,\s*)?(?:pkcs1_15|pss)\b|ssh-rsa(?!\s+AAAA)|ecdsa-sha2(?!-\S+\s+AAAA)(?!\s+AAAA))",
+     r"(SignPKCS1v15|VerifyPKCS1v15|SignPSS|VerifyPSS|\bpadding\.PSS\b|SHA\d+withRSA|SHA\d+withECDSA|createSign\(|createVerify\(|RSA_sign|rsa\.sign|rsa\.verify|\becdsa\.(?:Sign(?:ASN1)?|Verify(?:ASN1)?)\(|\bx509\.(?:(?:SHA(?:1|256|384|512)|MD5)WithRSA(?:PSS)?|ECDSAWithSHA(?:1|256|384|512)|DSAWithSHA(?:1|256)|PureEd25519)\b|\bed25519\.(?:Sign|Verify)\(|"
+     r"Crypto\.Signature\.(?:pkcs1_15|pss)\b|from\s+Crypto\.Signature\s+import\s+(?:[^\n#]*,\s*)?(?:pkcs1_15|pss)\b|ssh-rsa(?!\s+AAAA)|ecdsa-sha2(?!-\S+\s+AAAA)(?!\s+AAAA))",
      "Classical signing/verification. Long-lived signatures (code, firmware, documents) are higher priority.", None),
     ("codesign", "signature", "MEDIUM",
      r"(gpg\s+(?:--(?:sign|detach-sign|clearsign)|-s\b)|cosign\s+(?:sign|attest)\b|signtool|jarsigner|codesign\s|minisign|openssl\s+dgst\s+-sign)",
@@ -99,7 +115,7 @@ RULES = [
 
     # ---- Libraries ----
     ("crypto-libs", "library", "INFO",
-     r"(?i)(?<![\w.-])[\"']?(?:[\w./-]{0,64}(?:crypto|jwt|jose|jwk|pgp|gpg|ssl|tls|\brsa|ecdsa|x509)[\w./-]{0,64}|jsonwebtoken|node-forge|ring|p256|p384|ed25519-dalek)[\"']?\s*(?:[:=<>~^\"']|\sv\d)",
+     r"(?i)(?<![\w.-])[\"']?(?:[\w./-]{0,64}(?:crypto|jwt|jose|jwk|pgp|gpg|ssl|tls|\brsa|ecdsa|x509)[\w./-]{0,64}|jsonwebtoken|node-forge|ring|p256|p384|k256|elliptic|tweetnacl|ed25519-dalek)[\"']?\s*(?:[:=<>~^\"']|\sv\d)",
      "Crypto library dependency. Check whether the pinned version has ML-KEM/ML-DSA support.", MANIFESTS),
 
     # ---- PQC already present (good news) ----
@@ -256,9 +272,11 @@ def classify_path(rel: str) -> str:
     base = parts[-1]
     if any(seg in ("vendor", "node_modules", "third_party") for seg in parts[:-1]):
         return "vendored"
-    if (any(seg in ("test", "tests", "__tests__", "__mocks__", "spec", "fixtures", "testdata") for seg in parts[:-1])
+    if (any(seg in ("test", "tests", "__tests__", "__mocks__", "__snapshots__", "cypress",
+                    "spec", "fixtures", "testdata") for seg in parts[:-1])
             or base.endswith(("_test.go", "_test.py", ".test.js", ".test.jsx", ".test.ts", ".test.tsx",
-                              ".spec.js", ".spec.jsx", ".spec.ts", ".spec.tsx"))
+                              ".spec.js", ".spec.jsx", ".spec.ts", ".spec.tsx",
+                              ".cy.js", ".cy.jsx", ".cy.ts", ".cy.tsx"))
             or orig_base.endswith(("Test.java", "Tests.java", "Test.cs", "Tests.cs"))
             or base.startswith("test_")):
         return "tests"
@@ -390,14 +408,28 @@ def scan(root, excludes, pqcignore_rules=None, pqcignore_hits=None, long_line_sk
             continue
         files_scanned += 1
         path_type = classify_path(rel)
-        for lineno, line in enumerate(text.splitlines(), 1):
+        py_parsed, py_string_lines, py_ast_hits = False, set(), []
+        if fn.endswith(".py"):
+            scripts_dir = os.path.dirname(os.path.abspath(__file__))
+            if scripts_dir not in sys.path:
+                sys.path.insert(0, scripts_dir)
+            import ast_python
+            py_parsed, py_string_lines, py_ast_hits, _ = ast_python.analyze_python(text)
+        file_lines = text.splitlines()
+        for lineno, line in enumerate(file_lines, 1):
             if len(line) > MAX_LINE_LEN:
                 _record_skip(skipped, "long_lines")
                 if long_line_skips is not None:
                     long_line_skips.append(rel.replace("\\", "/"))
                 continue
+            if py_parsed and lineno in py_string_lines:
+                continue
             line_code = INLINE_COMMENT.sub("", line)
             line_is_pq = bool(PQ_LINE.search(line_code))
+            if not line_is_pq and line_code.rstrip().endswith(":") and lineno < len(file_lines):
+                nxt = INLINE_COMMENT.sub("", file_lines[lineno])
+                if nxt.lstrip().startswith("-") and PQ_LINE.search(nxt):
+                    line_is_pq = True
             line_has_tls13 = bool(TLS13_LINE.search(line_code))
             is_comment = bool(COMMENT_LINE.match(line))
             for rid, cat, sev, rx, note, globs in COMPILED:
@@ -455,6 +487,42 @@ def scan(root, excludes, pqcignore_rules=None, pqcignore_hits=None, long_line_sk
                             deduped[key]["severity"] = cur_sev
                             deduped[key]["line"] = lineno
                             deduped[key]["snippet"] = snippet[:140]
+        if py_parsed and py_ast_hits:
+            rules_by_id = {r[0]: r for r in RULES}
+            for ast_rid, ast_lineno, _ in py_ast_hits:
+                if ast_rid not in rules_by_id:
+                    continue
+                _, cat, cur_sev, _, cur_note, _ = rules_by_id[ast_rid]
+                if path_type in ("tests", "docs", "vendored"):
+                    confidence = "low"
+                    if ast_rid not in ("pqc-present", "tls-groups-pq", "key-files"):
+                        cur_sev = "INFO"
+                elif cur_sev in ("HIGH", "MEDIUM"):
+                    confidence = "high"
+                else:
+                    confidence = "medium"
+                raw_ln = file_lines[ast_lineno - 1].strip() if 1 <= ast_lineno <= len(file_lines) else ""
+                snippet = redact_secrets(raw_ln)
+                key = (ast_rid, rel)
+                if key not in deduped:
+                    deduped[key] = {
+                        "rule": ast_rid,
+                        "category": cat,
+                        "severity": cur_sev,
+                        "confidence": confidence,
+                        "path_type": path_type,
+                        "file": rel.replace("\\", "/"),
+                        "line": ast_lineno,
+                        "lines": [ast_lineno],
+                        "count": 1,
+                        "snippet": snippet[:140],
+                        "note": cur_note,
+                    }
+                else:
+                    if ast_lineno not in deduped[key]["lines"]:
+                        deduped[key]["lines"].append(ast_lineno)
+                        deduped[key]["lines"].sort()
+                        deduped[key]["count"] += 1
     return list(deduped.values()), files_scanned
 
 
@@ -601,6 +669,54 @@ def render_markdown(findings, files_scanned, max_per_rule, pqcignore_hits=None, 
     return "\n".join(out)
 
 
+SARIF_LEVELS = {"HIGH": "error", "MEDIUM": "warning", "LOW": "note", "INFO": "note"}
+
+
+def render_sarif(findings):
+    """Render findings as a SARIF 2.1.0 document."""
+    rules_meta = []
+    for rid, cat, sev, _, note, _ in RULES:
+        rules_meta.append({
+            "id": rid,
+            "name": rid,
+            "shortDescription": {"text": f"[{cat}] {rid}"},
+            "fullDescription": {"text": note},
+            "defaultConfiguration": {"level": SARIF_LEVELS.get(sev, "note")},
+        })
+    results = []
+    for f in findings:
+        msg = f"{f['note']} (matched: {f['snippet']})" if f.get("snippet") else f["note"]
+        results.append({
+            "ruleId": f["rule"],
+            "level": SARIF_LEVELS.get(f["severity"], "note"),
+            "message": {"text": msg},
+            "locations": [{
+                "physicalLocation": {
+                    "artifactLocation": {
+                        "uri": f["file"].replace("\\", "/"),
+                        "uriBaseId": "%SRCROOT%",
+                    },
+                    "region": {"startLine": f["line"]},
+                },
+            }],
+        })
+    sarif = {
+        "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+        "version": "2.1.0",
+        "runs": [{
+            "tool": {
+                "driver": {
+                    "name": "pqc-migration-scan",
+                    "informationUri": "https://github.com/sujalmallick/pqc-migration-skill",
+                    "rules": rules_meta,
+                },
+            },
+            "results": results,
+        }],
+    }
+    return json.dumps(sarif, indent=2)
+
+
 def main():
     for stream in (sys.stdout, sys.stderr):
         try:  # Windows consoles default to a legacy codepage
@@ -612,6 +728,11 @@ def main():
     output_mode = ap.add_mutually_exclusive_group()
     output_mode.add_argument("--json", action="store_true", help="output JSON instead of markdown")
     output_mode.add_argument("--full", action="store_true", help="show full per-rule file list in markdown")
+    output_mode.add_argument("--sarif", action="store_true", help="output SARIF 2.1.0 JSON instead of markdown")
+    output_mode.add_argument("--cbom", action="store_true", help="output CycloneDX 1.6 CBOM JSON instead of markdown")
+    output_mode.add_argument("--graph", action="store_true", help="output cryptographic dependency graph and risk scores")
+    ap.add_argument("--graph-format", choices=["json", "mermaid"], default="json",
+                    help="format for --graph output (default: json)")
     ap.add_argument("--max-per-rule", type=int, default=None,
                     help="cap hits shown per rule in --full markdown (default: unlimited)")
     ap.add_argument("--exclude", action="append", default=[], help="glob to skip (repeatable)")
@@ -658,6 +779,24 @@ def main():
         if skipped_counts:
             payload["skipped"] = dict(sorted(skipped_counts.items()))
         print(json.dumps(payload, indent=2))
+    elif args.sarif:
+        print(render_sarif(findings))
+    elif args.cbom:
+        scripts_dir = os.path.dirname(os.path.abspath(__file__))
+        if scripts_dir not in sys.path:
+            sys.path.insert(0, scripts_dir)
+        import cbom
+        print(json.dumps(cbom.build_cbom(findings, root, n), indent=2))
+    elif args.graph:
+        scripts_dir = os.path.dirname(os.path.abspath(__file__))
+        if scripts_dir not in sys.path:
+            sys.path.insert(0, scripts_dir)
+        import graph
+        graph_data = graph.build_graph(findings, root, n)
+        if args.graph_format == "mermaid":
+            print(graph.render_mermaid(graph_data))
+        else:
+            print(json.dumps(graph_data, indent=2))
     elif args.full:
         print(render_markdown(findings, n, args.max_per_rule, pqcignore_hits, is_repo_local, long_line_skips, skipped_counts))
     else:
