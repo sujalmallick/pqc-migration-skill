@@ -114,20 +114,45 @@ class TestRules(unittest.TestCase):
         import time
         pos_findings, _ = scan_repo.scan(os.path.join(FIXTURES_DIR, "crypto-libs", "pos"), [])
         by_file = {f["file"]: f for f in pos_findings if f["rule"] == "crypto-libs"}
-        self.assertEqual(by_file["Cargo.toml"]["lines"], [2, 3, 4, 5, 6])
-        self.assertEqual(by_file["package.json"]["lines"], [3, 4])
+        self.assertEqual(by_file["Cargo.toml"]["lines"], [2, 3, 4, 5, 6, 7])
+        self.assertEqual(by_file["package.json"]["lines"], [3, 4, 5, 6])
 
         crypto_rx = next(rx for rid, _, _, rx, _, _ in scan_repo.COMPILED if rid == "crypto-libs")
         for line in ('ring = "0.17"', 'p256 = "0.13"', 'p384 = "0.13"', 'ed25519-dalek = "2.1"',
-                     'jsonwebtoken = "9.3"', '"node-forge": "^1.3.1"'):
+                     'jsonwebtoken = "9.3"', '"node-forge": "^1.3.1"',
+                    'k256 = "0.13"', '"elliptic": "^6.5.4"', '"tweetnacl": "^1.0.3"'):
             self.assertIsNotNone(crypto_rx.search(line), f"missed: {line}")
-        for line in ('spring = "1.0"', 'string = "1.0"', 'ring-buffer = "1.0"'):
+        for line in ('spring = "1.0"', 'string = "1.0"', 'ring-buffer = "1.0"',
+                    'my-k256-utils = "1.0"', '"elliptic-curve-docs": "^1.0.0"',
+                     '"my-tweetnacl-utils": "^1.0.0"'):
             self.assertIsNone(crypto_rx.search(line), f"false positive: {line}")
 
         long_line = "a" * 1950 + ' = "1.0"'
         t0 = time.monotonic()
         crypto_rx.search(long_line)
         self.assertLess(time.monotonic() - t0, 0.2)
+
+    def test_package_json_inline_deps_and_brace_in_string(self):
+        import tempfile
+        cases = {
+            "inline": '{"dependencies": {"elliptic": "^6.5.4", "tweetnacl": "^1.0.3"}}',
+            "inline_section": '{\n  "dependencies": { "elliptic": "^6.5.4" }\n}',
+            "brace_in_string": (
+                '{\n  "dependencies": {\n    "a": "{",\n'
+                '    "elliptic": "^6.5.4"\n  },\n'
+                '  "scripts": { "tweetnacl": "echo hi" }\n}'
+            ),
+        }
+        for name, content in cases.items():
+            with tempfile.TemporaryDirectory() as tmp:
+                with open(os.path.join(tmp, "package.json"), "w", encoding="utf-8") as fh:
+                    fh.write(content)
+                findings, _ = scan_repo.scan(tmp, [])
+                got = [f for f in findings if f["rule"] == "crypto-libs"]
+                self.assertTrue(got, f"{name}: inline elliptic missed; got {findings}")
+                if name == "brace_in_string":
+                    # "scripts" entry must not leak in as a dependency finding.
+                    self.assertEqual(got[0]["lines"], [4])
 
     def test_kex_ecdh_matches_rust_x25519_dalek(self):
         pos_findings, _ = scan_repo.scan(os.path.join(FIXTURES_DIR, "kex-ecdh", "pos"), [])
@@ -225,6 +250,38 @@ class TestRules(unittest.TestCase):
         self.assertEqual(go["lines"], [10, 11, 12])
         neg_findings, _ = scan_repo.scan(os.path.join(FIXTURES_DIR, "rsa-sign", "neg"), [])
         self.assertNotIn("rsa-sign", [f["rule"] for f in neg_findings if f["file"] == "go_hmac.go"])
+
+    def test_traefik_tlsoption_curve_preferences_and_helm_tpl(self):
+        pos_findings, _ = scan_repo.scan(os.path.join(FIXTURES_DIR, "tls-groups", "pos"), [])
+        self.assertIn("tls-groups", [f["rule"] for f in pos_findings if f["file"] == "traefik_tlsoption.yaml"])
+        neg_findings, _ = scan_repo.scan(os.path.join(FIXTURES_DIR, "tls-groups", "neg"), [])
+        self.assertNotIn("tls-groups", [f["rule"] for f in neg_findings if f["file"] == "traefik_pq.yaml"])
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            with open(os.path.join(tmp, "_tls.tpl"), "w", encoding="utf-8") as fh:
+                fh.write("curvePreferences:\n  - CurveP256\n")
+            tpl_findings, _ = scan_repo.scan(tmp, [])
+            self.assertIn("tls-groups", [f["rule"] for f in tpl_findings if f["file"] == "_tls.tpl"])
+
+    def test_pqc_present_2026_tokens(self):
+        pos_findings, _ = scan_repo.scan(os.path.join(FIXTURES_DIR, "pqc-present", "pos"), [])
+        pq_2026 = next(f for f in pos_findings if f["rule"] == "pqc-present" and f["file"] == "pq_2026.go")
+        self.assertEqual(pq_2026["lines"], [2, 3, 4, 5, 6, 7, 8])
+
+        neg_findings, _ = scan_repo.scan(os.path.join(FIXTURES_DIR, "pqc-present", "neg"), [])
+        self.assertNotIn("pqc-present", [f["rule"] for f in neg_findings])
+
+    def test_backup_upload_rule_is_info_lead(self):
+        pos_findings, _ = scan_repo.scan(os.path.join(FIXTURES_DIR, "backup-upload", "pos"), [])
+        by_file = {f["file"]: f for f in pos_findings if f["rule"] == "backup-upload"}
+        self.assertEqual(by_file["backup.sh"]["severity"], "INFO")
+        self.assertEqual(by_file["backup.sh"]["category"], "backup")
+        self.assertEqual(by_file["backup.sh"]["lines"], [2, 3, 4])
+        self.assertEqual(by_file["storage_sdk.py"]["lines"], [2, 5])
+        self.assertEqual(by_file["blob.ts"]["lines"], [1, 2])
+
+        neg_findings, _ = scan_repo.scan(os.path.join(FIXTURES_DIR, "backup-upload", "neg"), [])
+        self.assertNotIn("backup-upload", [f["rule"] for f in neg_findings])
 
 
 if __name__ == "__main__":
