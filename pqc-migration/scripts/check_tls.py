@@ -14,11 +14,14 @@ import ipaddress
 import json
 import re
 import shutil
+import socket  # allowlist: resolves hostnames to validate non-private IPs before probing
 import subprocess  # allowlist: invokes local openssl CLI for TLS 1.3 handshake probing
 import sys
 from urllib.parse import urlsplit  # allowlist: parses host, port, and scheme from CLI target URL
 
 PQ_GROUP = "X25519MLKEM768"
+PQ_PROBE_GROUPS = "X25519MLKEM768:SecP256r1MLKEM768:SecP384r1MLKEM1024"
+P256_CURVES = {"prime256v1", "secp256r1", "p-256"}
 
 
 def run(cmd, stdin=b"", timeout=20):
@@ -53,9 +56,10 @@ def parse_handshake(text):
     m = re.search(r"Cipher\s*:\s*(\S+)", text) or re.search(r"Cipher is\s+(\S+)", text)
     if m:
         info["cipher"] = m.group(1)
-    pem = re.search(r"-----BEGIN CERTIFICATE-----.*?-----END CERTIFICATE-----", text, re.S)
-    if pem:
-        info["_pem"] = pem.group(0)
+    pems = re.findall(r"-----BEGIN CERTIFICATE-----.*?-----END CERTIFICATE-----", text, re.S)
+    if pems:
+        info["_pem"] = pems[0]
+        info["_pems"] = pems
     return info
 
 
@@ -66,6 +70,9 @@ def handshake_succeeded(info):
 def parse_cert(pem):
     rc, out = run(["openssl", "x509", "-noout", "-text"], stdin=pem.encode())
     info = {}
+    m = re.search(r"Subject:\s*(.+)", out)
+    if m:
+        info["subject"] = m.group(1).strip()
     m = re.search(r"Public Key Algorithm:\s*(\S+)", out)
     if m:
         info["cert_key_algorithm"] = m.group(1)
@@ -84,9 +91,10 @@ def parse_cert(pem):
     return info
 
 
-def handshake(host, port, groups=None):
-    connect_host = f"[{host}]" if ":" in host else host
-    cmd = ["openssl", "s_client", "-connect", f"{connect_host}:{port}", "-servername", host,
+def handshake(host, port, groups=None, connect_host=None):
+    target_host = connect_host or host
+    formatted = f"[{target_host}]" if ":" in target_host else target_host
+    cmd = ["openssl", "s_client", "-connect", f"{formatted}:{port}", "-servername", host,
            "-tls1_3", "-showcerts"]
     if groups:
         cmd += ["-groups", groups]
@@ -105,7 +113,7 @@ def handshake_failure(rc, output):
     return "ERROR", reason + "; TLS 1.3 support could not be determined. Check the endpoint/network and retry."
 
 
-def check(host, port):
+def check(host, port, connect_host=None):
     result = {"host": host, "port": port, "notes": []}
     if not shutil.which("openssl"):
         result["verdict"] = "ERROR"
@@ -116,15 +124,20 @@ def check(host, port):
     result["local_openssl"] = ver_str
     can_test_pq = ver is not None and ver >= (3, 5, 0)
 
+    def _hs(grps=None):
+        if connect_host is not None:
+            return handshake(host, port, groups=grps, connect_host=connect_host)
+        return handshake(host, port, groups=grps)
+
     if can_test_pq:
-        rc, out = handshake(host, port, groups=PQ_GROUP)
+        rc, out = _hs(PQ_PROBE_GROUPS)
         info = parse_handshake(out)
         if info.get("group") and "MLKEM" in info["group"].upper() and handshake_succeeded(info):
             result["verdict"] = "PQ_KEY_EXCHANGE_OK"
             result["notes"].append(f"Server negotiated {info['group']} (hybrid post-quantum).")
         else:
             # Retry with defaults so we can say what it does negotiate
-            rc2, out2 = handshake(host, port)
+            rc2, out2 = _hs()
             info2 = parse_handshake(out2)
             if handshake_succeeded(info2):
                 info = info2
@@ -143,7 +156,7 @@ def check(host, port):
                 result["verdict"], note = handshake_failure(rc2, out2)
                 result["notes"].append(note)
     else:
-        rc, out = handshake(host, port)
+        rc, out = _hs()
         info = parse_handshake(out)
         result["verdict"] = "UNTESTABLE_LOCALLY"
         result["notes"].append(
@@ -157,20 +170,51 @@ def check(host, port):
             result["notes"].append(f"Classical handshake works: {info.get('protocol')}, group {info.get('group', '?')}.")
 
     pem = info.pop("_pem", None)
+    pems = info.pop("_pems", None) or ([pem] if pem else [])
     result.update({k: v for k, v in info.items()})
-    if pem:
-        result.update(parse_cert(pem))
+    if pems:
+        leaf_info = parse_cert(pems[0])
+        result.update({k: v for k, v in leaf_info.items() if k != "subject"})
+        chain = [leaf_info]
+        for inter_pem in pems[1:]:
+            chain.append(parse_cert(inter_pem))
+        result["cert_chain"] = chain
         algo = result.get("cert_key_algorithm", "")
         if "rsa" in algo.lower() or "ec" in algo.lower() or "ed25519" in algo.lower():
             result["notes"].append(
                 f"Certificate key is {algo} ({result.get('cert_key_bits', '?')} bit): classical. "
                 "That is expected today: PQ certificates are not supported by mainstream browsers yet. "
                 "Authentication is the less urgent half of the migration.")
+        for ca_cert in chain[1:]:
+            curve = str(ca_cert.get("cert_curve", "")).lower()
+            if curve in P256_CURVES:
+                ca_label = ca_cert.get("subject", "intermediate CA")
+                result["p256_ca_warning"] = True
+                result["notes"].append(
+                    f"Warning: CA certificate '{ca_label}' uses a P-256 key ({ca_cert.get('cert_curve')}). "
+                    "Windows Trusted Root Program (Feb 23, 2027) and Chrome/Edge (Mar 15, 2027) plan to "
+                    "reject certificate chains containing P-256 CA keys (verify with your CA).")
+                break
     return result
 
 
 _HOSTNAME_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,253}[A-Za-z0-9])?$")
 _ZONE_ID_RE = re.compile(r"^[A-Za-z0-9._-]+$")
+
+
+def _is_non_public_addr(addr):
+    mapped = getattr(addr, "ipv4_mapped", None)
+    if mapped is not None and _is_non_public_addr(mapped):
+        return True
+    return (
+        addr.is_private
+        or addr.is_loopback
+        or addr.is_link_local
+        or addr.is_reserved
+        or addr.is_unspecified
+        or addr.is_multicast
+        or not addr.is_global
+    )
 
 
 def is_private_target(host):
@@ -183,13 +227,36 @@ def is_private_target(host):
         addr = ipaddress.ip_address(ip_part)
     except ValueError:
         return False
-    return (
-        addr.is_private
-        or addr.is_loopback
-        or addr.is_link_local
-        or addr.is_reserved
-        or addr.is_unspecified
-    )
+    return _is_non_public_addr(addr)
+
+
+def resolve_target_ips(host, port):
+    """Resolve host via DNS and return (all_ips, non_public_ips)."""
+    ip_part = host.split("%", 1)[0]
+    try:
+        ipaddress.ip_address(ip_part)
+        non_pub = [host] if is_private_target(host) else []
+        return [host], non_pub
+    except ValueError:
+        pass
+    try:
+        infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)  # allowlist: resolve A/AAAA records for SSRF/rebinding guard
+    except OSError:
+        return [], []
+    seen = []
+    non_public = []
+    for _, _, _, _, sockaddr in infos:
+        ip_str = sockaddr[0]
+        if ip_str in seen:
+            continue
+        seen.append(ip_str)
+        try:
+            addr = ipaddress.ip_address(ip_str.split("%", 1)[0])
+        except ValueError:
+            continue
+        if _is_non_public_addr(addr):
+            non_public.append(ip_str)
+    return seen, non_public
 
 
 def parse_target(target):
@@ -237,6 +304,33 @@ def parse_target(target):
     return host, port
 
 
+def _validate_target(raw_target, allow_private):
+    """Parse target and validate literal and resolved IPs against private ranges."""
+    host, port = parse_target(raw_target)
+    connect_host = None
+    if is_private_target(host):
+        if not allow_private:
+            raise ValueError(
+                f"target {host!r} is a private/loopback/link-local address; pass --allow-private to probe it"
+            )
+        print(f"warning: probing private/loopback/link-local target {host}:{port}", file=sys.stderr)
+    else:
+        resolved_ips, non_public_ips = resolve_target_ips(host, port)
+        if non_public_ips:
+            if not allow_private:
+                raise ValueError(
+                    f"target {host!r} resolved to non-public address {non_public_ips[0]!r}; "
+                    "pass --allow-private to probe it"
+                )
+            print(
+                f"warning: probing target {host}:{port} resolved to non-public IP {non_public_ips[0]}",
+                file=sys.stderr,
+            )
+        if resolved_ips:
+            connect_host = resolved_ips[0]
+    return host, port, connect_host
+
+
 def main():
     for stream in (sys.stdout, sys.stderr):
         try:
@@ -245,6 +339,7 @@ def main():
             pass
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("target", help="host, host:port, [ipv6]:port, or https://host:port/path")
+    ap.add_argument("--origin", help="optional origin host/URL to compare edge vs origin TLS")
     ap.add_argument("--json", action="store_true", help="output JSON instead of text")
     ap.add_argument(
         "--allow-private",
@@ -254,20 +349,16 @@ def main():
     args = ap.parse_args()
 
     try:
-        host, port = parse_target(args.target)
+        host, port, connect_host = _validate_target(args.target, args.allow_private)
+        origin_target = _validate_target(args.origin, args.allow_private) if args.origin else None
     except ValueError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
-    if is_private_target(host):
-        if not args.allow_private:
-            print(
-                f"error: target {host!r} is a private/loopback/link-local address; "
-                "pass --allow-private to probe it",
-                file=sys.stderr,
-            )
-            return 2
-        print(f"warning: probing private/loopback/link-local target {host}:{port}", file=sys.stderr)
-    res = check(host, port)
+
+    res = check(host, port, connect_host=connect_host) if connect_host else check(host, port)
+    if origin_target:
+        ohost, oport, oconn = origin_target
+        res["origin"] = check(ohost, oport, connect_host=oconn) if oconn else check(ohost, oport)
 
     if args.json:
         print(json.dumps(res, indent=2))
@@ -278,9 +369,17 @@ def main():
                   "cert_key_algorithm", "cert_key_bits", "cert_curve", "cert_signature", "cert_expires"):
             if k in res:
                 print(f"{k}: {res[k]}")
+        if res.get("cert_chain"):
+            print(f"cert_chain: {len(res['cert_chain'])} certificate(s)")
         for n in res["notes"]:
             print(f"- {n}")
-    return 0 if res["verdict"] in ("PQ_KEY_EXCHANGE_OK", "UNTESTABLE_LOCALLY") else 1
+        if "origin" in res:
+            orig = res["origin"]
+            print(f"# Origin TLS check: {orig['host']}:{orig['port']}")
+            print(f"Origin Verdict: {orig['verdict']}")
+    ok_verdicts = ("PQ_KEY_EXCHANGE_OK", "UNTESTABLE_LOCALLY")
+    ok = res["verdict"] in ok_verdicts and ("origin" not in res or res["origin"]["verdict"] in ok_verdicts)
+    return 0 if ok else 1
 
 
 if __name__ == "__main__":

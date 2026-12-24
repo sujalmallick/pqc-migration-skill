@@ -337,13 +337,25 @@ def stage_frontmatter():
     if len(parts) < 3 or parts[0].strip():
         return False, "pqc-migration/SKILL.md: missing YAML frontmatter", []
     fm = {}
+    in_metadata = False
     for ln in parts[1].splitlines():
         if not ln.strip() or ln.lstrip().startswith("#"):
             continue
+        if in_metadata and ln[0] in (" ", "\t"):
+            if ":" not in ln:
+                return False, f"pqc-migration/SKILL.md: invalid metadata line '{ln}'", []
+            continue
+        in_metadata = False
         if ":" not in ln:
             return False, f"pqc-migration/SKILL.md: invalid frontmatter line '{ln}'", []
         k, v = ln.split(":", 1)
-        fm[k.strip()] = v.strip().strip('"').strip("'")
+        key = k.strip()
+        val = v.strip().strip('"').strip("'")
+        if key == "metadata":
+            if val:
+                return False, "pqc-migration/SKILL.md: 'metadata' must be a YAML mapping, not a string", []
+            in_metadata = True
+        fm[key] = val
 
     allowed = {
         "name", "description", "argument-hint", "disable-model-invocation",

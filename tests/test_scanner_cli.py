@@ -278,6 +278,21 @@ class TestScannerCLI(unittest.TestCase):
             self.assertNotIn("drop.pem", files)
             self.assertNotIn("sub/ignored_nested.py", files)
 
+    def test_skips_generated_full_report_and_still_scans_source(self):
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, "a.js"), "w", encoding="utf-8") as fh:
+                fh.write("jwt.sign(p, k, { algorithm: 'RS256' });\n")
+            report = self._run(d, "--full")
+            self.assertEqual(report.returncode, 0, report.stderr)
+            with open(os.path.join(d, "pqc-report-full.md"), "w", encoding="utf-8") as fh:
+                fh.write(report.stdout)
+
+            result = self._run(d, "--json")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            data = json.loads(result.stdout)
+            self.assertEqual({f["file"] for f in data["findings"]}, {"a.js"})
+            self.assertEqual(data["files_scanned"], 1)
+
     def test_skips_long_lines_and_binary_files(self):
         with tempfile.TemporaryDirectory() as d:
             with open(os.path.join(d, "long.py"), "w", encoding="utf-8") as fh:
@@ -353,11 +368,14 @@ class TestScannerCLI(unittest.TestCase):
                 "Button.spec.tsx",
                 "AuthTest.java",
                 "CryptoTests.cs",
+                "jose-util.t",
             ]
             for fn in test_files:
                 with open(os.path.join(d, fn), "w", encoding="utf-8") as fh:
                     fh.write("RS256\n")
             with open(os.path.join(d, "contest.java"), "w", encoding="utf-8") as fh:
+                fh.write("RS256\n")
+            with open(os.path.join(d, "app.ts"), "w", encoding="utf-8") as fh:
                 fh.write("RS256\n")
 
             r = self._run(d, "--json")
@@ -366,6 +384,7 @@ class TestScannerCLI(unittest.TestCase):
             for fn in test_files:
                 self.assertEqual(by_file[fn], "tests", fn)
             self.assertEqual(by_file["contest.java"], "src")
+            self.assertEqual(by_file["app.ts"], "src")
 
     def test_classify_path_mocks_dir_is_tests(self):
         with tempfile.TemporaryDirectory() as d:
@@ -380,6 +399,22 @@ class TestScannerCLI(unittest.TestCase):
             self.assertEqual(r.returncode, 0, r.stderr)
             by_file = {f["file"].replace("\\", "/"): f["path_type"] for f in json.loads(r.stdout)["findings"]}
             for rel in mock_files:
+                self.assertEqual(by_file[rel], "tests", rel)
+            self.assertEqual(by_file["src/auth.ts"], "src")
+
+    def test_classify_path_e2e_and_fixtures_are_tests(self):
+        with tempfile.TemporaryDirectory() as d:
+            test_files = ["e2e/auth.ts", "src/__fixtures__/cert.pem"]
+            for rel in test_files + ["src/auth.ts"]:
+                path = os.path.join(d, *rel.split("/"))
+                os.makedirs(os.path.dirname(path), exist_ok=True)
+                with open(path, "w", encoding="utf-8") as fh:
+                    fh.write("RS256\n")
+
+            r = self._run(d, "--json")
+            self.assertEqual(r.returncode, 0, r.stderr)
+            by_file = {f["file"].replace("\\", "/"): f["path_type"] for f in json.loads(r.stdout)["findings"]}
+            for rel in test_files:
                 self.assertEqual(by_file[rel], "tests", rel)
             self.assertEqual(by_file["src/auth.ts"], "src")
 
@@ -404,6 +439,70 @@ class TestScannerCLI(unittest.TestCase):
             for rel in test_files:
                 self.assertEqual(by_file[rel], "tests", rel)
             self.assertEqual(by_file["src/crypto/login.ts"], "src")
+
+    def test_baseline_ratchet_mode_and_abuse_cases(self):
+        with tempfile.TemporaryDirectory() as d:
+            baseline_path = os.path.join(d, "pqc-baseline.json")
+            with open(os.path.join(d, "legacy.py"), "w", encoding="utf-8") as fh:
+                fh.write("JWT_SECRET='super-secret-value' # RS256\n")
+
+            r_write = self._run(d, "--write-baseline", baseline_path, "--json")
+            self.assertEqual(r_write.returncode, 0, r_write.stderr)
+            with open(baseline_path, encoding="utf-8") as fh:
+                raw_baseline = fh.read()
+            self.assertNotIn("super-secret-value", raw_baseline)
+            bdata = json.loads(raw_baseline)
+            self.assertEqual(bdata["baseline_version"], 1)
+            self.assertEqual(len(bdata["fingerprints"]), 1)
+
+            r_base = self._run(d, "--baseline", baseline_path, "--fail-on", "MEDIUM", "--json")
+            self.assertEqual(r_base.returncode, 0, r_base.stderr)
+            self.assertEqual(json.loads(r_base.stdout)["findings"], [])
+
+            with open(os.path.join(d, "new.py"), "w", encoding="utf-8") as fh:
+                fh.write("rsa.generate_private_key(65537, 2048)\n")
+            r_new = self._run(d, "--baseline", baseline_path, "--fail-on", "MEDIUM", "--json")
+            self.assertEqual(r_new.returncode, 1)
+            new_files = {f["file"] for f in json.loads(r_new.stdout)["findings"]}
+            self.assertEqual(new_files, {"new.py"})
+
+            # Both --baseline and --write-baseline together -> usage error
+            r_both = self._run(d, "--baseline", baseline_path, "--write-baseline", baseline_path)
+            self.assertEqual(r_both.returncode, 2)
+
+            # Corrupt / missing baseline -> exit 2
+            bad_path = os.path.join(d, "bad.json")
+            with open(bad_path, "w", encoding="utf-8") as fh:
+                fh.write("{not valid json")
+            self.assertEqual(self._run(d, "--baseline", bad_path).returncode, 2)
+            self.assertEqual(self._run(d, "--baseline", os.path.join(d, "missing.json")).returncode, 2)
+
+    def test_diff_mode_and_ref_validation(self):
+        with tempfile.TemporaryDirectory() as d:
+            for bad_ref in ("--help", "-n", "main;id", "main branch", "HEAD\n"):
+                r_bad = self._run(d, "--diff", bad_ref)
+                self.assertEqual(r_bad.returncode, 2, f"expected exit 2 for {bad_ref!r}")
+
+            subprocess.run(["git", "init", d], check=True, capture_output=True)
+            subprocess.run(["git", "-C", d, "config", "user.email", "test@example.com"], check=True, capture_output=True)
+            subprocess.run(["git", "-C", d, "config", "user.name", "Test User"], check=True, capture_output=True)
+            with open(os.path.join(d, "old.py"), "w", encoding="utf-8") as fh:
+                fh.write("rsa.generate_private_key(65537, 2048)\n")
+            subprocess.run(["git", "-C", d, "add", "."], check=True, capture_output=True)
+            subprocess.run(["git", "-C", d, "commit", "-m", "base"], check=True, capture_output=True)
+            base_sha = subprocess.run(
+                ["git", "-C", d, "rev-parse", "HEAD"], check=True, capture_output=True, text=True
+            ).stdout.strip()
+
+            with open(os.path.join(d, "changed.py"), "w", encoding="utf-8") as fh:
+                fh.write("rsa.generate_private_key(65537, 2048)\n")
+            subprocess.run(["git", "-C", d, "add", "."], check=True, capture_output=True)
+            subprocess.run(["git", "-C", d, "commit", "-m", "change"], check=True, capture_output=True)
+
+            r_diff = self._run(d, "--diff", base_sha, "--json")
+            self.assertEqual(r_diff.returncode, 0, r_diff.stderr)
+            data = json.loads(r_diff.stdout)
+            self.assertEqual({f["file"] for f in data["findings"]}, {"changed.py"})
 
 
 if __name__ == "__main__":

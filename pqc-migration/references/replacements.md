@@ -9,8 +9,10 @@ quick web search for the current state and tell the user what you verified.
 
 | Today | Replace with | Standard | Priority |
 |---|---|---|---|
-| RSA/ECDH key exchange in TLS | Hybrid `X25519MLKEM768` (X25519 + ML-KEM-768) | FIPS 203 + IETF TLS hybrid | **Now** |
-| RSA-OAEP / RSA key wrapping / ECIES | Hybrid KEM (ML-KEM-768 + X25519), derive key with HKDF, encrypt with AES-256-GCM (HPKE-style) | FIPS 203 | **Now** |
+| RSA/ECDH key exchange in TLS | Hybrid `X25519MLKEM768` (also `SecP256r1MLKEM768` / `SecP384r1MLKEM1024`) | FIPS 203 + IETF TLS hybrid | **Now** |
+| RSA-OAEP / RSA key wrapping / ECIES | Hybrid KEM (ML-KEM-768 + X25519), derive key with HKDF, encrypt with AES-256-GCM (HPKE-style) | FIPS 203, SP 800-227 | **Now** |
+| Backup KEM (standards watch) | HQC (4th-round backup KEM selection, NIST IR 8545; last checked: 2026-12-24, source: https://csrc.nist.gov/news/2025/hqc-announced-as-a-4th-round-selection) | NIST IR 8545 | Watch |
+| Transition deadlines | NIST IR 8547 (Final): 2035 deprecation target; federal high-impact timelines 2030/2031 (last checked: 2026-12-24, source: https://csrc.nist.gov/pubs/ir/8547/final) | NIST IR 8547 | Plan |
 | SSH key exchange | OpenSSH hybrid `mlkem768x25519-sha256` (supported in 9.9+, default in 10.0+; last checked: 2026-12-08, source: https://www.openssh.com/txt/release-9.9, https://www.openssh.com/txt/release-10.0) | - | **Now** (upgrade) |
 | RSA/ECDSA TLS certificate | Keep for now. ML-DSA-65 later, once CAs and browsers support it | FIPS 204 | Wait, stay agile |
 | JWT `RS256` / `ES256` | Keep, but make `alg` configurable. Move to ML-DSA in JOSE/COSE once finalized | FIPS 204 | Plan |
@@ -56,6 +58,8 @@ All need TLS 1.3 enabled.
 
 ## 4. Pitfalls
 
+- **P-256 CA distrust (2027)**: Windows Trusted Root Program (Feb 23, 2027) and Chrome/Edge (Mar 15, 2027) plan to reject certificate chains containing P-256 CA keys (last checked: 2026-12-24, source: https://blog.cloudflare.com/pq-your-domain/). Check intermediate/root CAs with `check_tls.py`.
+- **Web PKI / Merkle Tree Certificates (MTCs)**: Cloudflare is rolling out an ACME-first CA for MTCs targeting early 2027 (last checked: 2026-12-24, source: https://blog.cloudflare.com/pq-ca-with-mtcs/).
 - **Bigger handshakes**: ML-KEM keys are ~1 KB vs 32 bytes for X25519. Some old
   middleboxes and firewalls break on large ClientHello messages. Test from several networks
   and watch for connection failures after rollout.
@@ -67,6 +71,12 @@ All need TLS 1.3 enabled.
   test.
 - **Crypto agility**: put algorithm names in config, not scattered through code, so the
   next swap is a config change.
+- **Backups & key handling**:
+  - Create symmetric backup keys idempotently so re-running never overwrites a key needed to decrypt old backups:
+    `sudo sh -c 'umask 077; [ -e /path/to/backup.key ] || openssl rand -base64 32 > /path/to/backup.key'`
+  - Document off-VM key backup and the VM-rebuild restore step (a rebuilt VM cannot decrypt existing backups without the key).
+  - Add failure alerting to scheduled backup jobs so a missing key fails loudly instead of silently.
+  - Check outbound path exposure before escalating priority: same-region cloud internal transfers are lower interception risk than public-internet traffic.
 
 ## 5. Verification
 
