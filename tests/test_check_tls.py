@@ -199,6 +199,47 @@ class TestCheckTLS(unittest.TestCase):
         data = json.loads(buf.getvalue())
         self.assertEqual(data["origin"]["verdict"], "CLASSICAL_ONLY")
 
+    def test_extra_hybrid_group_and_p256_ca_warning(self):
+        secp_pq_out = (
+            "Negotiated TLS1.3 group: SecP256r1MLKEM768\n"
+            "New, TLSv1.3, Cipher is TLS_AES_256_GCM_SHA384\n"
+            "    Protocol  : TLSv1.3\n    Cipher    : TLS_AES_256_GCM_SHA384\n"
+            "-----BEGIN CERTIFICATE-----\nLEAF\n-----END CERTIFICATE-----\n"
+            "-----BEGIN CERTIFICATE-----\nP256CA\n-----END CERTIFICATE-----\n"
+        )
+        with mock.patch.object(check_tls.shutil, "which", return_value="openssl"):
+            with mock.patch.object(check_tls, "openssl_version", return_value=((3, 5, 0), "OpenSSL 3.5.0")):
+                with mock.patch.object(check_tls, "handshake", return_value=(0, secp_pq_out)) as hs:
+                    with mock.patch.object(
+                        check_tls,
+                        "parse_cert",
+                        side_effect=[
+                            {"subject": "CN=leaf.example", "cert_key_algorithm": "id-ecPublicKey", "cert_key_bits": 256, "cert_curve": "prime256v1"},
+                            {"subject": "CN=p256.ca", "cert_key_algorithm": "id-ecPublicKey", "cert_key_bits": 256, "cert_curve": "prime256v1"},
+                        ],
+                    ):
+                        res = check_tls.check("example.com", 443)
+        self.assertEqual(res["verdict"], "PQ_KEY_EXCHANGE_OK")
+        self.assertEqual(res["group"], "SecP256r1MLKEM768")
+        self.assertTrue(res.get("p256_ca_warning"))
+        self.assertTrue(any("P-256 CA" in n or "P-256 key" in n for n in res["notes"]))
+        self.assertIn("SecP256r1MLKEM768", hs.call_args.kwargs.get("groups", ""))
+
+        # P-256 leaf with RSA CA must NOT set p256_ca_warning
+        with mock.patch.object(check_tls.shutil, "which", return_value="openssl"):
+            with mock.patch.object(check_tls, "openssl_version", return_value=((3, 5, 0), "OpenSSL 3.5.0")):
+                with mock.patch.object(check_tls, "handshake", return_value=(0, secp_pq_out)):
+                    with mock.patch.object(
+                        check_tls,
+                        "parse_cert",
+                        side_effect=[
+                            {"subject": "CN=leaf.example", "cert_key_algorithm": "id-ecPublicKey", "cert_key_bits": 256, "cert_curve": "prime256v1"},
+                            {"subject": "CN=rsa.ca", "cert_key_algorithm": "rsaEncryption", "cert_key_bits": 2048},
+                        ],
+                    ):
+                        res_ok = check_tls.check("example.com", 443)
+        self.assertFalse(res_ok.get("p256_ca_warning"))
+
     def test_live_tls_optional(self):
         if os.environ.get("PQC_LIVE") != "1":
             self.skipTest("Set PQC_LIVE=1 with OpenSSL 3.5+ on PATH to run live TLS tests")

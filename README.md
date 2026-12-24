@@ -145,16 +145,16 @@ TLS connection/DNS errors, timeouts and other inconclusive probes report `ERROR`
 
 ## Agent Support
 
-Antigravity (`/pqc-migration`, `/pqc-scan`, `/pqc-tls`, `/pqc-expand`) has been live-tested end-to-end on Windows; other CLI slash commands and agent configurations remain **docs-verified, not live-tested**:
+Antigravity (`/pqc-migration`, `/pqc-scan`, `/pqc-tls`, `/pqc-expand`), Codex CLI (`$pqc-migration`), and GitHub Copilot (VS Code) have been live-tested end-to-end on Windows; other CLI slash commands and agent configurations remain **docs-verified, not live-tested**:
 
 | Agent | Format & Project Path | Docs-Verified | Live-Tested | Notes |
 | :--- | :--- | :--- | :--- | :--- |
 | **Claude Code** | `.claude/commands/*.md` | Yes (`code.claude.com`) | No | `disable-model-invocation: true` in `commands/claude/*.md` |
-| **Codex CLI** | `.codex/skills/pqc-migration/` | Yes (Codex docs) | No | `allow_implicit_invocation: false` in `agents/openai.yaml` |
+| **Codex CLI** | `.codex/skills/pqc-migration/` | Yes (Codex docs) | Yes (end-to-end) | `allow_implicit_invocation: false` in `agents/openai.yaml`; `$pqc-migration` live-tested |
 | **Gemini CLI** | `.gemini/commands/pqc/*.toml` | Yes (`geminicli.com`) | No | Never installs into `.gemini/skills/` |
 | **Antigravity** | `.agents/skills/pqc-migration/` / `~/.gemini/config/skills/pqc-migration/` | Yes (`agy-customizations` / `migrate-workflows`) | Yes (end-to-end) | Full skill install (`SKILL.md`, `references/`, `scripts/`); `/pqc-scan`, `/pqc-tls`, `/pqc-expand` live-tested |
 | **Cursor** | `.cursor/commands/*.md` | Yes (Cursor docs) | No | Command files only |
-| **GitHub Copilot** | `.github/prompts/*.prompt.md` | Project path yes | No | Global IDE profile path unverified |
+| **GitHub Copilot** | `.github/prompts/*.prompt.md` | Project path yes | Yes (project path) | Global IDE profile path unverified |
 | **Windsurf** | `.windsurf/workflows/*.md` | Project path yes | No | Global path unverified |
 | **Cline** | `.clinerules/workflows/*.md` | Project path yes | No | Global path unverified |
 | **Roo Code** | `.roo/commands/*.md` | Yes (Roo Code docs) | No | Command files only |
@@ -219,7 +219,7 @@ Antigravity (`/pqc-migration`, `/pqc-scan`, `/pqc-tls`, `/pqc-expand`) has been 
 \* `A`'s actionability is estimated from the Stage 1.5 0–5 blind score; `A` was not part of the 36-run 0–4 re-score.
 
 - **Scanner precision/recall:** Fresh un-tuned runs on `go-jose` (`4/4 = 100%` recall, `19/23 = 82.6%` precision) and `terraform-aws-cloudfront-s3-cdn` (`2/2 = 100%` recall, `4/4 = 100%` precision); `age` `src` precision remains **`9/13 = 69.2%` (a miss against the `80%` target)**.
-- **Slash-command live testing:** Antigravity's `/pqc-migration`, `/pqc-scan`, `/pqc-tls`, and `/pqc-expand` commands have been live-tested end-to-end on Windows; the other CLI slash commands and agent configurations remain **docs-verified, not live-tested** (Claude Code `/pqc-scan` and Gemini CLI `/pqc:scan` were not live-invoked).
+- **Slash-command live testing:** Antigravity's `/pqc-migration`, `/pqc-scan`, `/pqc-tls`, and `/pqc-expand` commands, Codex CLI's `$pqc-migration`, and GitHub Copilot (VS Code project path) have been live-tested end-to-end on Windows; the other CLI slash commands and agent configurations remain **docs-verified, not live-tested** (Claude Code `/pqc-scan`, Cursor, and Gemini CLI `/pqc:scan` were not live-invoked).
 
 ---
 

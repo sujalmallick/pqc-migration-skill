@@ -119,11 +119,11 @@ RULES = [
 
     # ---- PQC already present (good news) ----
     ("pqc-present", "pqc-present", "INFO",
-     r"(ML-?KEM|MLKEM|Kyber|ML-?DSA|Dilithium|SLH-?DSA|SPHINCS|X25519MLKEM768|liboqs|oqs-provider|crypto/mlkem|pqcrypto)",
+     r"(ML-?KEM|MLKEM|Kyber|ML-?DSA|Dilithium|SLH-?DSA|SPHINCS|X25519MLKEM768|SecP256r1MLKEM768|SecP384r1MLKEM1024|mlkem768x25519|ssh-mldsa44-ed25519|liboqs|oqs-provider|crypto/mlkem|crypto/mldsa|crypto/hpke|pqcrypto|\bHQC\b)",
      "Post-quantum crypto already referenced here.", None),
 ]
 
-PQ_LINE = re.compile(r"ML-?KEM|MLKEM|Kyber", re.IGNORECASE)
+PQ_LINE = re.compile(r"ML-?KEM|MLKEM|Kyber|\bHQC\b", re.IGNORECASE)
 TLS13_LINE = re.compile(r"TLSv?1[._]3|TLS13|\b1\.3\b|tls1\.3", re.IGNORECASE)
 PQ_SUPPRESS = {"kex-ecdh", "tls-groups", "ecc-keygen"}
 COMMENT_LINE = re.compile(r"^\s*(?:#|//|/\*|\*|<!--|;)")
