@@ -94,6 +94,9 @@ def _collect_python_edges(repo_root, findings, skip_dirs):
 def build_graph(findings, repo_root, files_scanned, skill_version="0.1.0-beta.6-dev"):
     """Build deterministic cryptographic dependency graph and contextual risk summary."""
     import cbom
+    import scan_repo
+
+    skip_dirs = scan_repo.SKIP_DIRS
 
     nodes = {}
     edges = []
@@ -125,7 +128,6 @@ def build_graph(findings, repo_root, files_scanned, skill_version="0.1.0-beta.6-
             "risk_score": risk["risk_score"],
         })
 
-    skip_dirs = {".git", "node_modules", "venv", ".venv", "target", "vendor"}
     deps = cbom.extract_lockfile_deps(repo_root, skip_dirs)
     for d in deps:
         lf_id = f"file:{d['lockfile']}"

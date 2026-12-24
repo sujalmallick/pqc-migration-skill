@@ -135,5 +135,37 @@ class TestCBOM(unittest.TestCase):
             self.assertEqual(asset["name"], "ML-DSA-65")
 
 
+    def test_lockfiles_under_skipped_dirs_are_ignored_by_cbom_and_graph(self):
+        with tempfile.TemporaryDirectory() as d:
+            os.makedirs(os.path.join(d, "dist"))
+            with open(os.path.join(d, "dist", "poetry.lock"), "w", encoding="utf-8") as fh:
+                fh.write('[[package]]\nname = "cryptography"\nversion = "44.0.1"\n')
+            with open(os.path.join(d, "poetry.lock"), "w", encoding="utf-8") as fh:
+                fh.write('[[package]]\nname = "p256"\nversion = "0.13.2"\n')
+
+            r_cbom = subprocess.run(
+                [sys.executable, SCAN_SCRIPT, d, "--cbom"],
+                capture_output=True, text=True, timeout=30,
+            )
+            self.assertEqual(r_cbom.returncode, 0, r_cbom.stderr)
+            doc = json.loads(r_cbom.stdout)
+            lockfiles = {
+                p["value"]
+                for c in doc["components"]
+                for p in c.get("properties", [])
+                if p["name"] == "pqc:lockfile"
+            }
+            self.assertEqual(lockfiles, {"poetry.lock"})
+
+            r_graph = subprocess.run(
+                [sys.executable, SCAN_SCRIPT, d, "--graph"],
+                capture_output=True, text=True, timeout=30,
+            )
+            self.assertEqual(r_graph.returncode, 0, r_graph.stderr)
+            g = json.loads(r_graph.stdout)
+            labels = {n["label"] for n in g["nodes"] if n["kind"] == "lockfile"}
+            self.assertEqual(labels, {"poetry.lock"})
+
+
 if __name__ == "__main__":
     unittest.main()

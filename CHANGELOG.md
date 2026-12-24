@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- `cbom.py` / `graph.py`: reuse `scan_repo.SKIP_DIRS` as the single shared skip set, so `--cbom` and `--graph` no longer walk build outputs and caches (`dist`, `build`, `.pytest_cache`, ...) that the scanner itself skips (#302).
 - **Recall, multi-output & metadata (`scan_repo.py`, `cbom.py`, `graph.py`)**: keep rule ID `rsa-sign` non-breaking while updating its description for asymmetric signing, add `skill_version` (`0.1.0-beta.6-dev`) metadata to `SKILL.md` / `--json-out` / CBOM / Graph outputs, and add `--json-out`, `--cbom-out`, `--graph-out`, `--sarif-out` single-pass outputs plus capped `skipped_files`.
 - **Recall & precision (`scan_repo.py`, `cbom.py`, `graph.py`)**: add `_RULE_KEYWORDS` prefilter (3.7x+ speedup), Go/Rust TLS precision fixes, structured `package.json`/`Cargo.toml` manifest parsing, expanded `classify_path()`, `aws_lc_rs`/`ring`/`jose`/`pki.Generate*` recall, CBOM schema/primitive/dedup fixes, and graph/redaction/AST fixes (`#288`, `#293`, `#294`, `#295`).
 - `scan_repo.py`, `SKILL.md`, `agent-setup.md`, `replacements.md`: add `INFO` `backup-upload` lead rule for outbound backup/storage uploads (`pg_dump`, `mysqldump`, `mongodump`, `azcopy`, `aws s3`, `az storage blob upload`, `gsutil`, `rclone`, `restic`, `borg`), fix contradictory `disable-model-invocation: true` wording in `agent-setup.md`, separate trailing prose from `$ARGUMENTS`/`{{args}}` in `pqc-scan`, and add exposure-aware triage, idempotent key-gen/DR rules, and `pqc-report-full.md` action-plan table columns.
