@@ -1108,10 +1108,9 @@ def main():
     if baseline_fps is not None:
         findings = [f for f in findings if finding_fingerprint(f) not in baseline_fps]
 
-    def _build_json_payload(include_skill_version=False):
+    def _build_json_payload():
         payload = {"schema_version": 1}
-        if include_skill_version:
-            payload["skill_version"] = SKILL_VERSION
+        payload["skill_version"] = SKILL_VERSION
         payload["files_scanned"] = n
         payload["findings"] = findings
         if is_repo_local:
@@ -1143,7 +1142,7 @@ def main():
         sys.path.insert(0, scripts_dir)
 
     if args.json_out:
-        _write_out(args.json_out, json.dumps(_build_json_payload(include_skill_version=True), indent=2))
+        _write_out(args.json_out, json.dumps(_build_json_payload(), indent=2))
     if args.sarif_out:
         _write_out(args.sarif_out, render_sarif(findings))
     if args.cbom_out:

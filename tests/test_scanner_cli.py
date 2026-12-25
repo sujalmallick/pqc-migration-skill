@@ -564,6 +564,37 @@ class TestScannerCLI(unittest.TestCase):
             self.assertTrue(all(fn not in scanned_files for fn in lock_files))
             self.assertEqual(scanned_files, set(manifest_files))
 
+    def test_json_stdout_and_json_out_emit_identical_payloads(self):
+        # Regression test for #300: --json omitted skill_version while --json-out included it.
+        with tempfile.TemporaryDirectory() as d:
+            repo = os.path.join(d, "repo")
+            os.makedirs(repo)
+            with open(os.path.join(repo, "a.js"), "w", encoding="utf-8") as fh:
+                fh.write("jwt.sign(p, k, { algorithm: 'RS256' });\n")
+            with open(os.path.join(repo, "b.conf"), "w", encoding="utf-8") as fh:
+                fh.write("ssl_protocols TLSv1.2;\n")
+            with open(os.path.join(repo, "blob.bin"), "wb") as fh:
+                fh.write(b"\x00\x01\x02binary")
+            out_path = os.path.join(d, "out", "scan.json")
+
+            r = self._run(repo, "--json", "--json-out", out_path)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            with open(out_path, encoding="utf-8") as fh:
+                file_text = fh.read()
+
+            # Text-mode comparison: identical content on every OS (stdout may use CRLF on Windows).
+            self.assertEqual(r.stdout, file_text)
+            stdout_doc = json.loads(r.stdout)
+            file_doc = json.loads(file_text)
+            self.assertEqual(list(stdout_doc), list(file_doc))
+            self.assertEqual(list(stdout_doc)[:3], ["schema_version", "skill_version", "files_scanned"])
+            self.assertIsInstance(stdout_doc["skill_version"], str)
+            self.assertTrue(stdout_doc["skill_version"])
+
+            r_json = self._run(repo, "--json")
+            self.assertEqual(r_json.returncode, 0, r_json.stderr)
+            self.assertEqual(r_json.stdout, r.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- **JSON output consistency (`scan_repo.py`)**:
+  - `--json` stdout now includes top-level `skill_version`, matching `--json-out` byte-for-byte for the same scan (`#300`). `schema_version` stays `1` (additive field); `tests/golden/report.json` regenerated.
 
 ## v0.1.0-beta.6 (2026-12-24)
 - **Performance & precision (`scan_repo.py`)**:
