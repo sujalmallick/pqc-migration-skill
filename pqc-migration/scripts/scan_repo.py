@@ -481,25 +481,64 @@ def _detect_go_124_plus(root):
 
 
 def _package_json_dep_lines(file_lines):
-    """Return 1-indexed line numbers inside dependencies/devDependencies/peerDependencies/optionalDependencies."""
-    allowed_keys = ('"dependencies"', '"devDependencies"', '"peerDependencies"', '"optionalDependencies"')
+    """Return 1-indexed line numbers of dependency entries in package.json.
+
+    Tokenizes the JSON (string-aware) instead of counting braces per line, so
+    single-line/inline dependency objects are found and braces inside string
+    values cannot corrupt section tracking (e.g. leak "scripts" entries).
+    """
+    allowed_keys = {"dependencies", "devDependencies", "peerDependencies", "optionalDependencies"}
+    text = "\n".join(file_lines)
     dep_lines = set()
-    in_deps = False
-    depth = 0
-    for idx, ln in enumerate(file_lines, 1):
-        if not in_deps:
-            stripped = ln.strip()
-            if any(stripped.startswith(k + ":") or stripped.startswith(k + " :") for k in allowed_keys):
-                if "{" in stripped:
-                    in_deps = True
-                    depth = stripped.count("{") - stripped.count("}")
-                    if depth <= 0:
-                        in_deps = False
+    # Stack frames: [kind, pending_key, is_dep_section]; kind is "{" or "[".
+    stack = []
+    i, n, line = 0, len(text), 1
+    while i < n:
+        ch = text[i]
+        if ch == "\n":
+            line += 1
+            i += 1
+        elif ch == '"':
+            start, start_line = i, line
+            i += 1
+            while i < n:
+                if text[i] == "\\":
+                    i += 2
+                    continue
+                if text[i] == "\n":
+                    line += 1
+                elif text[i] == '"':
+                    i += 1
+                    break
+                i += 1
+            if stack and stack[-1][0] == "{" and stack[-1][1] is None:
+                # A string where a key is expected: it is an object key.
+                try:
+                    key = json.loads(text[start:i])
+                except ValueError:
+                    key = text[start + 1:i - 1]
+                stack[-1][1] = key
+                if stack[-1][2]:
+                    dep_lines.add(start_line)
+        elif ch in "{[":
+            is_dep = (
+                ch == "{" and len(stack) == 1 and stack[0][0] == "{"
+                and stack[0][1] in allowed_keys
+            )
+            stack.append([ch, None, is_dep])
+            i += 1
+        elif ch in "}]":
+            if stack:
+                stack.pop()
+            if stack and stack[-1][0] == "{":
+                stack[-1][1] = None
+            i += 1
+        elif ch == ",":
+            if stack and stack[-1][0] == "{":
+                stack[-1][1] = None
+            i += 1
         else:
-            dep_lines.add(idx)
-            depth += ln.count("{") - ln.count("}")
-            if depth <= 0:
-                in_deps = False
+            i += 1
     return dep_lines
 
 
