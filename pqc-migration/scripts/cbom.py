@@ -4,6 +4,8 @@ import json
 import os
 import re
 
+from scan_paths import SKIP_DIRS
+
 CRYPTO_PKG_RX = re.compile(
     r"(?i)(?:^|[/._-])(?:crypto|cryptography|pycryptodome|jsonwebtoken|node-forge|"
     r"jose|joserfc|python-jose|jwk|jwt|pyjwt|dkim|dkimpy|pgp|gpg|ssl|tls|rustls|"
@@ -26,11 +28,6 @@ _PQC_READY_RX = re.compile(
 )
 _PQC_SIG_RX = re.compile(r"(?i)(?:ML-DSA(?:-\d+)?|MLDSA(?:-\d+)?|Dilithium|SLH-?DSA|SPHINCS|ssh-mldsa)")
 _PQC_KEM_RX = re.compile(r"(?i)(?:ML-?KEM|MLKEM|Kyber|X25519MLKEM768|SecP\d+r1MLKEM\d+|\bHQC\b)")
-_DEFAULT_SKIP_DIRS = {
-    ".git", "node_modules", "venv", ".venv", "env", "dist", "build", "vendor",
-    "__pycache__", ".idea", ".gradle", "target", ".next", ".tox", "site-packages",
-    "Pods", ".dart_tool", ".terraform", ".pytest_cache", ".mypy_cache", ".ruff_cache",
-}
 
 PRIMITIVE_MAP = {
     "kex-ecdh": ("algorithm", "key-agree"),
@@ -374,7 +371,7 @@ def build_cbom(findings, repo_root, files_scanned, skill_version="0.1.0-beta.6")
         })
         dependencies.append({"ref": ref, "dependsOn": []})
 
-    deps = extract_lockfile_deps(repo_root, _DEFAULT_SKIP_DIRS)
+    deps = extract_lockfile_deps(repo_root, SKIP_DIRS)
     seen_purls = set()
     unique_deps = []
     for d in deps:

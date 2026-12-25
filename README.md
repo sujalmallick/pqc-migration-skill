@@ -138,7 +138,7 @@ python pqc-migration/scripts/check_tls.py https://example.com:443
 python pqc-migration/scripts/check_tls.py https://[::1]:443 --allow-private
 ```
 
-The scanner's `--json` and `--full` output modes are mutually exclusive. `--max-per-rule N` requires `--full` and a positive `N`; repeat `--exclude GLOB` to skip paths (a leading `./` is accepted). It skips common generated caches (`.pytest_cache`, `.mypy_cache`, `.ruff_cache`) and lockfiles such as `uv.lock`. Old-runtime findings include Node.js 6–20, Go 1.0–1.23, Ruby 2, and PHP 7 container image tags.
+The scanner's `--json` and `--full` output modes are mutually exclusive. `--max-per-rule N` requires `--full` and a positive `N`; repeat `--exclude GLOB` to skip paths (a leading `./` is accepted). It skips common generated caches (`.pytest_cache`, `.mypy_cache`, `.ruff_cache`) and lockfiles such as `uv.lock`. The `--cbom` and `--graph` lockfile inventories use the same default directory exclusions. Old-runtime findings include Node.js 6–20, Go 1.0–1.23, Ruby 2, and PHP 7 container image tags.
 
 IPv6 targets must be bracketed, for example `[::1]` or `https://[::1]:443`. Bare IPv6 targets return a usage error with a bracketing hint.
 

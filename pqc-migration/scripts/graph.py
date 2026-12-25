@@ -3,6 +3,8 @@
 import os
 import re
 
+from scan_paths import SKIP_DIRS
+
 _BASE_SCORE = {"HIGH": 70, "MEDIUM": 45, "LOW": 25, "INFO": 10}
 _EXPOSURE_BONUS = {"external": 20, "application": 10, "non_prod": -20}
 _CONF_BONUS = {"high": 10, "medium": 0, "low": -15}
@@ -125,8 +127,7 @@ def build_graph(findings, repo_root, files_scanned, skill_version="0.1.0-beta.6"
             "risk_score": risk["risk_score"],
         })
 
-    skip_dirs = {".git", "node_modules", "venv", ".venv", "target", "vendor"}
-    deps = cbom.extract_lockfile_deps(repo_root, skip_dirs)
+    deps = cbom.extract_lockfile_deps(repo_root, SKIP_DIRS)
     for d in deps:
         lf_id = f"file:{d['lockfile']}"
         lib_id = f"lib:{d['ecosystem']}:{d['name']}@{d['version']}"
@@ -147,7 +148,7 @@ def build_graph(findings, repo_root, files_scanned, skill_version="0.1.0-beta.6"
             "pqc_status": d["pqc_status"],
         })
 
-    for py_e in _collect_python_edges(repo_root, findings, skip_dirs):
+    for py_e in _collect_python_edges(repo_root, findings, SKIP_DIRS):
         if py_e["from"] not in nodes:
             nodes[py_e["from"]] = {"id": py_e["from"], "kind": "file", "label": py_e["from"][5:]}
         if py_e["to"] not in nodes:
