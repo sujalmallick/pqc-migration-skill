@@ -21,6 +21,25 @@ _UNSAFE_KEYGEN_RX = re.compile(
     re.IGNORECASE,
 )
 _IDEMPOTENT_GUARD_RX = re.compile(r"\[\s*(?:!?\s*-[ef]|test\s+!?\s*-[ef])\b|test\s+!?\s*-[ef]\b")
+def _strip_inline_comment(line):
+    """Return the shell code before an unquoted inline comment."""
+    quote = ""
+    escaped = False
+    for idx, char in enumerate(line):
+        if escaped:
+            escaped = False
+        elif char == "\\":
+            escaped = True
+        elif quote:
+            if char == quote:
+                quote = ""
+        elif char in ("'", '"'):
+            quote = char
+        elif char == "#" and (idx == 0 or line[idx - 1].isspace()):
+            return line[:idx]
+    return line
+
+
 _SECRET_LEAK_RXS = (
     ("bearer token", re.compile(r"\bBearer\s+(?!\[REDACTED\])[A-Za-z0-9._~+/=-]{8,}")),
     ("passphrase", re.compile(r"(?i)\bpass(?:phrase|out)?\s*[:=]\s*(?!\[REDACTED\])\S+")),
@@ -65,8 +84,11 @@ def validate_full_report(text):
             errors.append(f"banned phrase found: {phrase!r}")
 
     for lineno, line in enumerate(text.splitlines(), 1):
-        if _UNSAFE_KEYGEN_RX.search(line) and not _IDEMPOTENT_GUARD_RX.search(line):
-            errors.append(f"line {lineno}: unsafe non-idempotent key-gen command (guard with '[ -e <key> ] || ...')")
+        code = _strip_inline_comment(line)
+        for match in _UNSAFE_KEYGEN_RX.finditer(code):
+            if not _IDEMPOTENT_GUARD_RX.search(code[: match.start()]):
+                errors.append(f"line {lineno}: unsafe non-idempotent key-gen command (guard with '[ -e <key> ] || ...')")
+                break
         for label, rx in _SECRET_LEAK_RXS:
             if rx.search(line):
                 errors.append(f"line {lineno}: possible unredacted secret ({label})")
