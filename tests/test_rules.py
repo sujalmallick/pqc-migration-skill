@@ -149,6 +149,14 @@ class TestRules(unittest.TestCase):
         neg_findings, _ = scan_repo.scan(os.path.join(FIXTURES_DIR, "kex-ecdh", "neg"), [])
         self.assertNotIn("hash_node.js", [f["file"] for f in neg_findings if f["rule"] == "kex-ecdh"])
 
+    def test_kex_ecdh_matches_dotnet_ecdh_subclasses(self):
+        pos_findings, _ = scan_repo.scan(os.path.join(FIXTURES_DIR, "kex-ecdh", "pos"), [])
+        cs = next(f for f in pos_findings if f["file"] == "kex.cs" and f["rule"] == "kex-ecdh")
+        self.assertEqual((cs["severity"], cs["path_type"], cs["lines"]), ("HIGH", "src", [7, 8]),
+                         "ECDiffieHellmanCng / ECDiffieHellmanOpenSsl not flagged as kex-ecdh")
+        neg_findings, _ = scan_repo.scan(os.path.join(FIXTURES_DIR, "kex-ecdh", "neg"), [])
+        self.assertNotIn("kem.cs", [f["file"] for f in neg_findings if f["rule"] == "kex-ecdh"])
+
     def test_rsa_sign_skips_public_key_lines(self):
         neg_findings, _ = scan_repo.scan(os.path.join(FIXTURES_DIR, "rsa-sign", "neg"), [])
         for fn in ("id_rsa.pub", "id_ecdsa.pub"):

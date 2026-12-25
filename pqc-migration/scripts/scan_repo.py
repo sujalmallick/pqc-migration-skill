@@ -50,7 +50,7 @@ DOCKER_FILES = ["Dockerfile*", "*.dockerfile", "Containerfile*", "docker-compose
 RULES = [
     # ---- Key exchange (HNDL: highest priority) ----
     ("kex-ecdh", "key-exchange", "HIGH",
-     r"(\b(?:createECDH|createDiffieHellman|ECDiffieHellman|X25519|x25519|x25519_dalek|dh\.generate_parameters|KeyAgreement\.getInstance)\b|(?<!\.)\bECDH\b|crypto/ecdh|\becdh\.(?:P256|P384|P521)\(\)|\bcrypto\.diffieHellman\b|aws_lc_rs::(?:agreement|kem)|ring::agreement)",
+     r"(\b(?:createECDH|createDiffieHellman|ECDiffieHellman(?:Cng|OpenSsl)?|X25519|x25519|x25519_dalek|dh\.generate_parameters|KeyAgreement\.getInstance)\b|(?<!\.)\bECDH\b|crypto/ecdh|\becdh\.(?:P256|P384|P521)\(\)|\bcrypto\.diffieHellman\b|aws_lc_rs::(?:agreement|kem)|ring::agreement)",
      "Classical key agreement. Use a hybrid (X25519MLKEM768) or ML-KEM instead.", None),
     ("tls-groups", "key-exchange", "HIGH",
      r"(ssl_ecdh_curve|ssl_conf_command\s+Groups|SSLOpenSSLConfCmd\s+Groups|ecdhCurve|ecdh_curves|CurvePreferences|curvePreferences|supported_groups|^\s*curves\s+[A-Za-z0-9:_-]+|\bcurves\s+(?:X25519|P-256|P-384|P-521|prime256v1|secp\d+r\d|ffdhe\d+|X448)\b)",
