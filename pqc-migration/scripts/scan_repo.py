@@ -53,7 +53,7 @@ RULES = [
      r"(\b(?:createECDH|createDiffieHellman|ECDiffieHellman|X25519|x25519|x25519_dalek|dh\.generate_parameters|KeyAgreement\.getInstance)\b|(?<!\.)\bECDH\b|crypto/ecdh|\becdh\.(?:P256|P384|P521)\(\)|\bcrypto\.diffieHellman\b|aws_lc_rs::(?:agreement|kem)|ring::agreement)",
      "Classical key agreement. Use a hybrid (X25519MLKEM768) or ML-KEM instead.", None),
     ("tls-groups", "key-exchange", "HIGH",
-     r"(ssl_ecdh_curve|ssl_conf_command\s+Groups|SSLOpenSSLConfCmd\s+Groups|ecdhCurve|ecdh_curves|CurvePreferences|curvePreferences|supported_groups|^\s*curves\s+[A-Za-z0-9:_-]+|\bcurves\s+(?:X25519|P-256|P-384|P-521|prime256v1|secp\d+r\d|ffdhe\d+|X448)\b)",
+     r"(ssl_ecdh_curve|\bssl_dhparam\b|ssl_conf_command\s+Groups|SSLOpenSSLConfCmd\s+Groups|ecdhCurve|ecdh_curves|CurvePreferences|curvePreferences|supported_groups|^\s*curves\s+[A-Za-z0-9:_-]+|\bcurves\s+(?:X25519|P-256|P-384|P-521|prime256v1|secp\d+r\d|ffdhe\d+|X448)\b)",
      "TLS group/curve config. Make sure X25519MLKEM768 is listed first (needs TLS 1.3 + OpenSSL 3.5+/BoringSSL/Go 1.24+).", None),
     ("tls-protocols", "key-exchange", "HIGH",
      r"(ssl_protocols[^;\n]*|(min_?version|MinVersion|tls_minimum_protocol_version|minProtocolVersion|ssl-min-ver)[^\n]*TLS[^\n]*|MaxVersion\s*[:=]\s*[^\n]*(?:VersionTLS1[012]\b|TLSv?1[._][012]\b|Tls1[012]\b|TLS1_[012]\b)|ssl_min_version[^\n]*|nginx\.ingress\.kubernetes\.io/ssl-protocols[^\n]*|protocols\s+tls1\.[012]\b|TLSv1\.[012]\b|TLSv1_[012]\b|TLSv1\.2\b|TLS1_(?:[12]_)?VERSION\b|\bSslProtocols\.Tls1[012]?\b|\brustls::version::TLS1[012]\b)",
@@ -161,7 +161,7 @@ COMPILED = [(i, c, s, re.compile(p, re.IGNORECASE if i in {"tls-protocols", "old
 _RULE_KEYWORDS = {
     "kex-ecdh": ("ecdh", "diffiehellman", "x25519", "dh.generate_parameters", "keyagreement.getinstance",
                  "aws_lc_rs::agreement", "aws_lc_rs::kem", "ring::agreement"),
-    "tls-groups": ("ssl_ecdh_curve", "ssl_conf_command", "sslopensslconfcmd", "ecdhcurve", "ecdh_curves",
+    "tls-groups": ("ssl_ecdh_curve", "ssl_dhparam", "ssl_conf_command", "sslopensslconfcmd", "ecdhcurve", "ecdh_curves",
                    "curvepreferences", "supported_groups", "curves"),
     "tls-protocols": ("ssl_protocols", "min_version", "minversion", "tls_minimum_protocol_version",
                       "minprotocolversion", "ssl-min-ver", "maxversion", "ssl_min_version",

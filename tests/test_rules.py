@@ -241,6 +241,20 @@ class TestRules(unittest.TestCase):
             tpl_findings, _ = scan_repo.scan(tmp, [])
             self.assertIn("tls-groups", [f["rule"] for f in tpl_findings if f["file"] == "_tls.tpl"])
 
+    def test_tls_groups_matches_nginx_ssl_dhparam(self):
+        pos_findings, _ = scan_repo.scan(os.path.join(FIXTURES_DIR, "tls-groups", "pos"), [])
+        dh = next(f for f in pos_findings if f["rule"] == "tls-groups" and f["file"] == "nginx_dhparam.conf")
+        self.assertEqual((dh["severity"], dh["confidence"], dh["lines"]), ("HIGH", "high", [3]))
+        neg_findings, _ = scan_repo.scan(os.path.join(FIXTURES_DIR, "tls-groups", "neg"), [])
+        self.assertNotIn("nginx_dhparam.conf", [f["file"] for f in neg_findings if f["rule"] == "tls-groups"])
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            with open(os.path.join(tmp, "nginx.conf"), "w", encoding="utf-8") as fh:
+                fh.write("# ssl_dhparam /etc/nginx/dhparam.pem;\n")
+            commented, _ = scan_repo.scan(tmp, [])
+            dh = next(f for f in commented if f["rule"] == "tls-groups")
+            self.assertEqual((dh["severity"], dh["confidence"]), ("INFO", "low"))
+
     def test_pqc_present_2026_tokens(self):
         pos_findings, _ = scan_repo.scan(os.path.join(FIXTURES_DIR, "pqc-present", "pos"), [])
         pq_2026 = next(f for f in pos_findings if f["rule"] == "pqc-present" and f["file"] == "pq_2026.go")
