@@ -575,9 +575,20 @@ class TestScannerCLI(unittest.TestCase):
                 fh.write("ssl_protocols TLSv1.2;\n")
             with open(os.path.join(repo, "blob.bin"), "wb") as fh:
                 fh.write(b"\x00\x01\x02binary")
-            out_path = os.path.join(d, "out", "scan.json")
+            with open(os.path.join(repo, "ignored.py"), "w", encoding="utf-8") as fh:
+                fh.write("rsa.generate_private_key(public_exponent=65537, key_size=2048)\n")
+            with open(os.path.join(repo, ".pqcignore"), "w", encoding="utf-8") as fh:
+                fh.write("ignored.py # regression fixture\n")
+            out_dir = os.path.join(d, "out")
+            out_path = os.path.join(out_dir, "scan.json")
 
-            r = self._run(repo, "--json", "--json-out", out_path)
+            # Run alongside every other *-out writer to prove they don't alter the JSON payload.
+            r = self._run(
+                repo, "--json", "--json-out", out_path,
+                "--cbom-out", os.path.join(out_dir, "cbom.json"),
+                "--graph-out", os.path.join(out_dir, "graph.json"),
+                "--sarif-out", os.path.join(out_dir, "scan.sarif"),
+            )
             self.assertEqual(r.returncode, 0, r.stderr)
             with open(out_path, encoding="utf-8") as fh:
                 file_text = fh.read()
@@ -590,6 +601,9 @@ class TestScannerCLI(unittest.TestCase):
             self.assertEqual(list(stdout_doc)[:3], ["schema_version", "skill_version", "files_scanned"])
             self.assertIsInstance(stdout_doc["skill_version"], str)
             self.assertTrue(stdout_doc["skill_version"])
+            # Optional top-level keys must also be present on both paths.
+            for key in ("pqcignore_source", "pqcignore_applied", "skipped_files"):
+                self.assertIn(key, stdout_doc)
 
             r_json = self._run(repo, "--json")
             self.assertEqual(r_json.returncode, 0, r_json.stderr)
