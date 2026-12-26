@@ -104,6 +104,27 @@ class TestCheckReport(unittest.TestCase):
                 joined = "\n".join(check_report.validate_full_report(line))
                 self.assertIn("banned phrase", joined)
 
+    def test_secret_and_keygen_security_checks(self):
+        chat_with_secret = (
+            "VERDICT: x\nDO NOW\n- a\nPLAN LATER\n- b\nKEEP FLEXIBLE\n- c\n"
+            "SKIPPED: 0\nVERIFY\n- TOKEN=supersecretvalue123\nNOT CHECKED: none\n"
+            "1 findings in pqc-report-full.md\n"
+        )
+        self.assertIn("credential assignment", "\n".join(check_report.validate_report(chat_with_secret)))
+        for bad in (
+            "openssl genrsa -out server.key 2048",
+            "TOKEN=[REDACTED]supersecret",
+            "Bearer [REDACTED]eyJhbGciOiJSUzI1NiJ9",
+            "DB_PASS=s3cr3tvalue",
+            "-----BEGIN ED25519 PRIVATE KEY----- abc",
+        ):
+            with self.subTest(bad=bad):
+                self.assertTrue(check_report.validate_full_report(bad), f"expected failure for {bad!r}")
+        for ok in ('TOKEN="[REDACTED]"', "TOKEN='[REDACTED]'"):
+            with self.subTest(ok=ok):
+                joined = "\n".join(check_report.validate_full_report(ok))
+                self.assertNotIn("credential assignment", joined)
+
 
 if __name__ == "__main__":
     unittest.main()

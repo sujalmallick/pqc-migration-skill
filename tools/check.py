@@ -24,7 +24,7 @@ STAGES = ["syntax", "lint", "safety", "docs", "frontmatter", "unittest", "selfte
 SKIP_WALK_DIRS = {".git", "__pycache__", ".venv", "venv", "clones", "fixtures"}
 
 SAFETY_RX = re.compile(
-    r"\b(subprocess|os\.system|eval|exec|socket|urllib|requests|base64|environ)\b"
+    r"\b(subprocess|os\.system|os\.popen|eval|exec|socket|urllib|requests|http\.client|ftplib|smtplib|ctypes|pickle|marshal|importlib|__import__|pty|base64|environ)\b"
 )
 BANNED_PHRASES = ["quantum-safe", "quantum-proof", "clearly better", "unhackable"]
 ZW_BIDI_RX = re.compile(r"[\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]")
@@ -246,7 +246,7 @@ def stage_safety():
             if stripped.startswith("#"):
                 continue
             m = SAFETY_RX.search(ln)
-            if m and "# allowlist:" not in ln:
+            if m and not re.search(r"#\s*allowlist:\s*\S+", ln):
                 return False, f"{rel}:{i}: '{m.group(1)}' requires '# allowlist: <reason>'", []
     return True, f"{checked} script(s) verified", []
 

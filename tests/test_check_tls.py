@@ -255,6 +255,21 @@ class TestCheckTLS(unittest.TestCase):
         res = check_tls.check("pq.cloudflareresearch.com", 443)
         self.assertIn(res["verdict"], ("PQ_KEY_EXCHANGE_OK", "CLASSICAL_ONLY"))
 
+    def test_ssrf_legacy_ipv4_and_dns_fail_closed(self):
+        for legacy in ("127.1", "2130706433", "0x7f000001", "0177.0.0.1"):
+            self.assertTrue(check_tls.is_private_target(legacy), legacy)
+            with mock.patch.object(sys, "argv", ["check_tls.py", f"{legacy}:443"]):
+                self.assertEqual(check_tls.main(), 2, legacy)
+        with mock.patch.object(check_tls.socket, "getaddrinfo", side_effect=OSError("dns down")):
+            with mock.patch.object(sys, "argv", ["check_tls.py", "unreachable.example.com"]):
+                self.assertEqual(check_tls.main(), 2)
+        for bad in ("http://example.com", "ftp://example.com", "127.0.0.1:443@example.com", "a..b.com"):
+            with self.assertRaises(ValueError, msg=bad):
+                check_tls.parse_target(bad)
+        with mock.patch.object(check_tls, "run", return_value=(0, "")) as run_mock:
+            check_tls.handshake("127.0.0.1", 443)
+        self.assertNotIn("-servername", run_mock.call_args[0][0])
+
 
 if __name__ == "__main__":
     unittest.main()

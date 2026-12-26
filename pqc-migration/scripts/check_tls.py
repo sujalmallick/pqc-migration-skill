@@ -91,11 +91,28 @@ def parse_cert(pem):
     return info
 
 
+def _parse_ip_any(text):
+    """Parse standard IPv4/IPv6 or legacy IPv4 spellings (e.g. 127.1, 0x7f000001)."""
+    ip_part = text.split("%", 1)[0]
+    try:
+        return ipaddress.ip_address(ip_part)
+    except ValueError:
+        pass
+    if re.fullmatch(r"(?:0x[0-9a-fA-F]+|[0-9]+)(?:\.(?:0x[0-9a-fA-F]+|[0-9]+)){0,3}", ip_part):
+        try:
+            return ipaddress.ip_address(socket.inet_aton(ip_part))  # allowlist: normalize legacy IPv4 spellings for SSRF guard
+        except OSError:
+            pass
+    return None
+
+
 def handshake(host, port, groups=None, connect_host=None):
     target_host = connect_host or host
     formatted = f"[{target_host}]" if ":" in target_host else target_host
-    cmd = ["openssl", "s_client", "-connect", f"{formatted}:{port}", "-servername", host,
-           "-tls1_3", "-showcerts"]
+    cmd = ["openssl", "s_client", "-connect", f"{formatted}:{port}"]
+    if _parse_ip_any(host) is None:
+        cmd += ["-servername", host]
+    cmd += ["-tls1_3", "-showcerts"]
     if groups:
         cmd += ["-groups", groups]
     rc, out = run(cmd)
@@ -222,23 +239,19 @@ def is_private_target(host):
     norm = host.lower().rstrip(".")
     if norm == "localhost" or norm.endswith(".localhost"):
         return True
-    ip_part = host.split("%", 1)[0]
-    try:
-        addr = ipaddress.ip_address(ip_part)
-    except ValueError:
+    addr = _parse_ip_any(host)
+    if addr is None:
         return False
     return _is_non_public_addr(addr)
 
 
 def resolve_target_ips(host, port):
     """Resolve host via DNS and return (all_ips, non_public_ips)."""
-    ip_part = host.split("%", 1)[0]
-    try:
-        ipaddress.ip_address(ip_part)
-        non_pub = [host] if is_private_target(host) else []
-        return [host], non_pub
-    except ValueError:
-        pass
+    addr = _parse_ip_any(host)
+    if addr is not None:
+        ip_str = str(addr)
+        non_pub = [ip_str] if _is_non_public_addr(addr) else []
+        return [ip_str], non_pub
     try:
         infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)  # allowlist: resolve A/AAAA records for SSRF/rebinding guard
     except OSError:
@@ -267,7 +280,11 @@ def parse_target(target):
     if any(ord(c) <= 0x20 or ord(c) == 0x7F or c.isspace() for c in raw):
         raise ValueError(f"invalid whitespace or control character in target {target!r}")
     parsed = urlsplit(raw if "://" in raw else f"//{raw}")
-    authority = parsed.netloc.rsplit("@", 1)[-1]
+    if "://" in raw and parsed.scheme.lower() != "https":
+        raise ValueError(f"unsupported URL scheme {parsed.scheme!r} in target {target!r} (use https:// or host:port)")
+    if "@" in parsed.netloc:
+        raise ValueError(f"userinfo not allowed in target {target!r}")
+    authority = parsed.netloc
     if authority.count(":") >= 2 and not authority.startswith("["):
         raise ValueError("IPv6 targets must use brackets, e.g. [::1] or [::1]:8443")
     if authority.endswith(":"):
@@ -295,7 +312,7 @@ def parse_target(target):
         if zone and not _ZONE_ID_RE.match(zone):
             raise ValueError(f"invalid IPv6 zone ID in target {target!r}")
     except ValueError:
-        if "%" in host or not _HOSTNAME_RE.match(host):
+        if "%" in host or ".." in host or not _HOSTNAME_RE.match(host):
             raise ValueError(f"invalid host characters in target {target!r}")
     if port is None:
         port = 443
@@ -316,6 +333,8 @@ def _validate_target(raw_target, allow_private):
         print(f"warning: probing private/loopback/link-local target {host}:{port}", file=sys.stderr)
     else:
         resolved_ips, non_public_ips = resolve_target_ips(host, port)
+        if not resolved_ips:
+            raise ValueError(f"could not resolve target {host!r}; refusing unverified connection")
         if non_public_ips:
             if not allow_private:
                 raise ValueError(
@@ -326,8 +345,7 @@ def _validate_target(raw_target, allow_private):
                 f"warning: probing target {host}:{port} resolved to non-public IP {non_public_ips[0]}",
                 file=sys.stderr,
             )
-        if resolved_ips:
-            connect_host = resolved_ips[0]
+        connect_host = resolved_ips[0]
     return host, port, connect_host
 
 

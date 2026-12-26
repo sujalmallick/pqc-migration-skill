@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
 """Cryptographic dependency graph builder and contextual risk scoring."""
+import hashlib
 import os
 import re
 
 from scan_paths import SKIP_DIRS
+
+MAX_BYTES = 1_000_000
 
 _BASE_SCORE = {"HIGH": 70, "MEDIUM": 45, "LOW": 25, "INFO": 10}
 _EXPOSURE_BONUS = {"external": 20, "application": 10, "non_prod": -20}
@@ -64,14 +67,26 @@ def _collect_python_edges(repo_root, findings, skip_dirs):
     if not py_files:
         return []
     import ast_python  # noqa: F401
+    root_real = os.path.realpath(repo_root)
     edges = []
     seen = set()
     for rel in py_files:
-        full = os.path.join(repo_root, rel.replace("/", os.sep))
-        if not os.path.isfile(full) or os.path.islink(full):
+        parts = rel.split("/")
+        if any(p in skip_dirs or p == ".." for p in parts):
+            continue
+        full = os.path.join(repo_root, *parts)
+        if os.path.islink(full) or not os.path.isfile(full):
+            continue
+        full_real = os.path.realpath(full)
+        try:
+            if os.path.commonpath([root_real, full_real]) != root_real:
+                continue
+        except ValueError:
             continue
         try:
-            with open(full, "r", encoding="utf-8-sig", errors="replace") as fh:
+            if os.path.getsize(full_real) > MAX_BYTES:
+                continue
+            with open(full_real, "r", encoding="utf-8-sig", errors="replace") as fh:
                 src = fh.read()
         except OSError:
             continue
@@ -178,7 +193,24 @@ def build_graph(findings, repo_root, files_scanned, skill_version="0.1.0-beta.6"
 
 
 def _safe_id(raw):
-    return re.sub(r"[^A-Za-z0-9_]", "_", raw)
+    slug = re.sub(r"[^A-Za-z0-9_]", "_", raw)
+    digest = hashlib.sha256(raw.encode("utf-8", errors="replace")).hexdigest()[:8]
+    return f"{slug}_{digest}"
+
+
+def _escape_mermaid_label(raw):
+    txt = str(raw).replace("\r", " ").replace("\n", " ")
+    for ch, rep in (
+        ('"', "#quot;"),
+        ("<", "#lt;"),
+        (">", "#gt;"),
+        ("|", "&#124;"),
+        ("[", "&#91;"),
+        ("]", "&#93;"),
+        ("`", "&#96;"),
+    ):
+        txt = txt.replace(ch, rep)
+    return txt
 
 
 def render_mermaid(graph_data):
@@ -186,7 +218,7 @@ def render_mermaid(graph_data):
     lines = ["flowchart LR"]
     for n in graph_data["nodes"]:
         nid = _safe_id(n["id"])
-        lbl = n["label"].replace('"', "'")
+        lbl = _escape_mermaid_label(n["label"])
         lines.append(f'    {nid}["{lbl}"]')
     for e in graph_data["edges"]:
         src = _safe_id(e["from"])
@@ -197,6 +229,6 @@ def render_mermaid(graph_data):
             lbl = e["pqc_status"]
         else:
             lbl = e.get("symbol", e["relation"])
-        lbl = str(lbl).replace('"', "#quot;")
+        lbl = _escape_mermaid_label(lbl)
         lines.append(f'    {src} -->|"{lbl}"| {dst}')
     return "\n".join(lines)

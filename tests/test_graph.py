@@ -89,6 +89,31 @@ class TestGraphAndRisk(unittest.TestCase):
             lib_ids = [n["id"] for n in g["nodes"] if n["kind"] == "library"]
             self.assertEqual(lib_ids, ["lib:golang:golang.org/x/crypto@v0.32.0"])
 
+    def test_graph_traversal_and_mermaid_injection_blocked(self):
+        with tempfile.TemporaryDirectory() as outer:
+            repo = os.path.join(outer, "repo")
+            os.makedirs(repo)
+            with open(os.path.join(outer, "outside.py"), "w", encoding="utf-8") as fh:
+                fh.write("from cryptography.hazmat.primitives.asymmetric import rsa\nrsa.generate_private_key(65537, 2048)\n")
+            edges = graph._collect_python_edges(repo, [{"file": "../outside.py"}], set())
+            self.assertEqual(edges, [])
+
+        rendered = graph.render_mermaid({
+            "nodes": [
+                {"id": "file:a-b.py", "label": "a-b.py"},
+                {"id": "file:a_b.py", "label": 'a_b.py"]\nclick x "javascript:alert(1)"'},
+            ],
+            "edges": [
+                {"from": "file:a-b.py", "to": "file:a_b.py", "relation": "imports_crypto", "symbol": "foo\n--> bar"},
+            ],
+        })
+        node_lines = [ln.strip() for ln in rendered.splitlines() if ln.strip().endswith('"]')]
+        self.assertEqual(len(node_lines), 2)
+        node_ids = [ln.split("[", 1)[0] for ln in node_lines]
+        self.assertEqual(len(set(node_ids)), 2)
+        self.assertEqual(len(rendered.splitlines()), 4)
+        self.assertNotIn('click x "', rendered)
+
 
 if __name__ == "__main__":
     unittest.main()
