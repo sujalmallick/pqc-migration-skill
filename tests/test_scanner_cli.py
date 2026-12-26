@@ -507,6 +507,19 @@ class TestScannerCLI(unittest.TestCase):
             self.assertEqual(self._run(d, "--baseline", bad_path).returncode, 2)
             self.assertEqual(self._run(d, "--baseline", os.path.join(d, "missing.json")).returncode, 2)
 
+    def test_diff_and_write_baseline_rejected(self):
+        with tempfile.TemporaryDirectory() as d:
+            baseline_path = os.path.join(d, "pqc-baseline.json")
+            original = '{"baseline_version": 1, "fingerprints": ["keep"]}\n'
+            with open(baseline_path, "w", encoding="utf-8") as fh:
+                fh.write(original)
+            r = self._run(d, "--diff", "HEAD", "--write-baseline", baseline_path)
+            self.assertEqual(r.returncode, 2)
+            self.assertIn("--diff", r.stderr)
+            self.assertIn("--write-baseline", r.stderr)
+            with open(baseline_path, encoding="utf-8") as fh:
+                self.assertEqual(fh.read(), original)
+
     def test_diff_mode_and_ref_validation(self):
         with tempfile.TemporaryDirectory() as d:
             for bad_ref in ("--help", "-n", "main;id", "main branch", "HEAD\n"):
