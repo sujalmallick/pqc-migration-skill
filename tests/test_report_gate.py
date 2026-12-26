@@ -1,3 +1,5 @@
+import contextlib
+import io
 import os
 import sys
 import unittest
@@ -12,6 +14,17 @@ import check_report  # noqa: E402
 
 
 class TestCheckReport(unittest.TestCase):
+    def test_help_prints_usage_and_exits_successfully(self):
+        for args in (["--help"], ["-h"], ["--full", "--help"]):
+            with self.subTest(args=args):
+                stdout, stderr = io.StringIO(), io.StringIO()
+                with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+                    self.assertEqual(check_report.main(args), 0)
+                self.assertIn("usage:", stdout.getvalue())
+                self.assertIn("--full", stdout.getvalue())
+                self.assertIn("<report.md>", stdout.getvalue())
+                self.assertEqual(stderr.getvalue(), "")
+
     def test_good_and_bad_report_fixtures(self):
         good_path = os.path.join(ROOT, "tests", "fixtures", "reports", "good.md")
         bad_path = os.path.join(ROOT, "tests", "fixtures", "reports", "bad.md")

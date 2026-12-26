@@ -30,6 +30,7 @@ Load this file only at Step 4 (*Deliver the plan*). Write `pqc-report-full.md` o
 
 ## Self-Check (when running inside this repo)
 
+- Show report-validator CLI usage: `python tools/check_report.py --help` (or `-h`)
 - Validate the chat summary: `python tools/check_report.py <chat_summary.md>`
 - Validate the full report: `python tools/check_report.py --full pqc-report-full.md`
   - Rejects unguarded non-idempotent key-gen commands, unredacted secrets, banned overclaiming phrases, and missing action-plan columns (`Owner`, `Effort`, `Done`/`Completion`, `Regression`).

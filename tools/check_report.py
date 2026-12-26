@@ -168,12 +168,17 @@ def validate_report(text):
 
 def main(argv=None):
     args = argv if argv is not None else sys.argv[1:]
+    usage = "usage: python tools/check_report.py [--full] <report.md>"
+    if "-h" in args or "--help" in args:
+        print(usage)
+        print("  -h, --help  show this help message and exit")
+        return 0
     full_mode = False
     if "--full" in args:
         full_mode = True
         args = [a for a in args if a != "--full"]
     if len(args) != 1:
-        print("usage: python tools/check_report.py [--full] <report.md>", file=sys.stderr)
+        print(usage, file=sys.stderr)
         return 2
     try:
         with open(args[0], "r", encoding="utf-8") as fh:
