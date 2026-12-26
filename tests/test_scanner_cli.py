@@ -564,6 +564,55 @@ class TestScannerCLI(unittest.TestCase):
             self.assertTrue(all(fn not in scanned_files for fn in lock_files))
             self.assertEqual(scanned_files, set(manifest_files))
 
+    def test_baseline_detects_new_finding_in_already_flagged_file(self):
+        with tempfile.TemporaryDirectory() as d:
+            src = os.path.join(d, "app.py")
+            with open(src, "w", encoding="utf-8") as fh:
+                fh.write("rsa.generate_private_key(65537, 2048)\n")
+            baseline = os.path.join(d, "baseline.json")
+            r1 = self._run(d, "--write-baseline", baseline, "--json")
+            self.assertEqual(r1.returncode, 0, r1.stderr)
+            r2 = self._run(d, "--baseline", baseline, "--json")
+            self.assertEqual(r2.returncode, 0, r2.stderr)
+            self.assertEqual(json.loads(r2.stdout)["findings"], [])
+
+            with open(src, "a", encoding="utf-8") as fh:
+                fh.write("rsa.generate_private_key(65537, 4096)\n")
+            r3 = self._run(d, "--baseline", baseline, "--json")
+            self.assertEqual(r3.returncode, 0, r3.stderr)
+            findings = json.loads(r3.stdout)["findings"]
+            self.assertEqual(len(findings), 1)
+            self.assertEqual(findings[0]["count"], 2)
+
+    def test_diff_mode_in_git_subdirectory(self):
+        with tempfile.TemporaryDirectory() as d:
+            subprocess.run(["git", "init", "-b", "main", d], check=True, capture_output=True)
+            subprocess.run(["git", "-C", d, "config", "user.email", "t@example.com"], check=True, capture_output=True)
+            subprocess.run(["git", "-C", d, "config", "user.name", "Test"], check=True, capture_output=True)
+            sub = os.path.join(d, "services", "api")
+            os.makedirs(sub, exist_ok=True)
+            with open(os.path.join(sub, "README.md"), "w", encoding="utf-8") as fh:
+                fh.write("init\n")
+            subprocess.run(["git", "-C", d, "add", "."], check=True, capture_output=True)
+            subprocess.run(["git", "-C", d, "commit", "-m", "init"], check=True, capture_output=True)
+
+            subprocess.run(["git", "-C", d, "checkout", "-b", "feat"], check=True, capture_output=True)
+            with open(os.path.join(sub, "keys.py"), "w", encoding="utf-8") as fh:
+                fh.write("rsa.generate_private_key(65537, 2048)\n")
+            subprocess.run(["git", "-C", d, "add", "."], check=True, capture_output=True)
+            subprocess.run(["git", "-C", d, "commit", "-m", "add keys"], check=True, capture_output=True)
+
+            r = self._run(sub, "--diff", "main", "--json")
+            self.assertEqual(r.returncode, 0, r.stderr)
+            data = json.loads(r.stdout)
+            self.assertEqual(data["files_scanned"], 1)
+            self.assertEqual({f["file"] for f in data["findings"]}, {"keys.py"})
+
+    def test_sniffler_test_map_classified_as_tests(self):
+        import scan_repo
+        self.assertEqual(scan_repo.classify_path(".sniffler/test-map.json"), "tests")
+        self.assertEqual(scan_repo.classify_path("meta/test-map.json"), "tests")
+
 
 if __name__ == "__main__":
     unittest.main()

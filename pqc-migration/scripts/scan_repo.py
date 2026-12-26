@@ -358,7 +358,8 @@ def classify_path(rel: str) -> str:
         return "vendored"
     if (any(seg in ("test", "tests", "__tests__", "__mocks__", "__snapshots__", "cypress",
                     "spec", "fixtures", "__fixtures__", "e2e", "testdata",
-                    "benches", "bogo", "test-ca", "rustls-test", "rustls-provider-test") for seg in parts[:-1])
+                    "benches", "bogo", "test-ca", "rustls-test", "rustls-provider-test", ".sniffler") for seg in parts[:-1])
+            or base == "test-map.json"
             or "make/config/pebble/" in p
             or "contrib/local-environment/" in p
             or base.endswith(("_test.go", "_test.py", "_test.rs", ".test.js", ".test.jsx", ".test.ts", ".test.tsx",
@@ -968,9 +969,10 @@ def render_sarif(findings):
 
 
 def finding_fingerprint(finding):
-    """Stable SHA-256 fingerprint for baseline matching using redacted snippet."""
+    """Stable SHA-256 fingerprint for baseline matching using redacted snippet and hit count."""
     snippet = " ".join(str(finding.get("snippet", "")).split())
-    payload = f"{finding.get('rule', '')}\0{finding.get('file', '')}\0{snippet}"
+    count = finding.get("count", 1)
+    payload = f"{finding.get('rule', '')}\0{finding.get('file', '')}\0{count}\0{snippet}"
     return hashlib.sha256(payload.encode("utf-8", errors="replace")).hexdigest()
 
 
@@ -1021,6 +1023,17 @@ def git_changed_files(root, base_ref):
         ref = validate_git_ref(base_ref)
     except ValueError as exc:
         return None, str(exc)
+    top_cmd = ["git", "-C", root, "rev-parse", "--show-toplevel"]
+    try:
+        top_proc = subprocess.run(top_cmd, capture_output=True, timeout=30)  # allowlist: resolves git repo root with shell=False
+    except subprocess.TimeoutExpired:  # allowlist: handles git rev-parse timeout
+        return None, "git rev-parse timed out"
+    except FileNotFoundError:
+        return None, "git CLI not found"
+    if top_proc.returncode != 0:
+        err = top_proc.stderr.decode("utf-8", errors="replace").strip()
+        return None, f"git rev-parse failed (exit {top_proc.returncode}): {err or 'unknown error'}"
+    toplevel_real = os.path.realpath(top_proc.stdout.decode("utf-8", errors="replace").strip())
     cmd = ["git", "-C", root, "diff", "--name-only", "-z", f"{ref}...HEAD", "--"]
     try:
         proc = subprocess.run(cmd, capture_output=True, timeout=30)  # allowlist: runs local git diff with shell=False and validated ref
@@ -1039,13 +1052,13 @@ def git_changed_files(root, base_ref):
         rel = entry.decode("utf-8", errors="replace").replace("\\", "/")
         if rel.startswith("/") or ".." in rel.split("/"):
             continue
-        full = os.path.realpath(os.path.join(root, rel))
+        full = os.path.realpath(os.path.join(toplevel_real, rel))
         try:
             if os.path.commonpath([root_real, full]) != root_real:
                 continue
         except ValueError:
             continue
-        changed.add(rel)
+        changed.add(os.path.relpath(full, root_real).replace("\\", "/"))
     return changed, None
 
 
