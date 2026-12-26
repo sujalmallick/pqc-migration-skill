@@ -40,10 +40,10 @@ SKILL_VERSION = "1.0.0"
 _VALID_GIT_REF_RE = re.compile(r"^[A-Za-z0-9._/@^~:-]+$")
 SEV_ORDER = {"HIGH": 0, "MEDIUM": 1, "LOW": 2, "INFO": 3}
 
-MANIFESTS = ["package.json", "requirements*.txt", "pyproject.toml", "Pipfile",
+MANIFESTS = ["package.json", "requirements*.txt", "requirements*.in", "pyproject.toml", "Pipfile",
              "setup.py", "setup.cfg",
              "go.mod", "pom.xml", "build.gradle*", "Cargo.toml", "Gemfile",
-             "composer.json", "*.csproj", "Directory.Packages.props",
+             "composer.json", "*.csproj", "Directory.Packages.props", "packages.config",
              "Podfile", "Package.swift"]
 DOCKER_FILES = ["Dockerfile*", "*.dockerfile", "Containerfile*", "docker-compose*.yml", "docker-compose*.yaml"]
 
@@ -58,7 +58,8 @@ RULES = [
      "TLS group/curve config. Make sure X25519MLKEM768 is listed first (needs TLS 1.3 + OpenSSL 3.5+/BoringSSL/Go 1.24+).", None),
     ("tls-protocols", "key-exchange", "HIGH",
      r"(ssl_protocols[^;\n]*|(min_?version|MinVersion|tls_minimum_protocol_version|minProtocolVersion|ssl-min-ver)[^\n]*TLS[^\n]*|MaxVersion\s*[:=]\s*[^\n]*(?:VersionTLS1[012]\b|TLSv?1[._][012]\b|Tls1[012]\b|TLS1_[012]\b)|ssl_min_version[^\n]*|nginx\.ingress\.kubernetes\.io/ssl-protocols[^\n]*|"
-     r"protocols\s+tls1\.[012]\b|TLSv1\.[012]\b|TLSv1_[012]\b|TLSv1\.2\b|TLS1_(?:[12]_)?VERSION\b|\bSslProtocols\.Tls1[012]?\b|\brustls::version::TLS1[012]\b|\bConnectionSpec\.COMPATIBLE_TLS\b)",
+     r"protocols\s+tls1\.[012]\b|TLSv1\.[012]\b|TLSv1_[012]\b|TLSv1\.2\b|TLS1_(?:[12]_)?VERSION\b|\bSslProtocols\.Tls1[012]?\b|\brustls::version::TLS1[012]\b|\bConnectionSpec\.COMPATIBLE_TLS\b|"
+     r"\b(?:SSL_)?OP_NO_TLSv1_3\b|\bno-tlsv13\b|\bProtocol::Tlsv1[012]\b)",
      "TLS version config without TLS 1.3. Hybrid PQ key exchange only works on TLS 1.3: enable it.", None),
 
     ("tls-policy", "key-exchange", "LOW",
@@ -141,6 +142,7 @@ RULES = [
 
 PQ_LINE = re.compile(r"ML-?KEM|MLKEM|Kyber|\bHQC\b", re.IGNORECASE)
 TLS13_LINE = re.compile(r"TLSv?1[._]3|TLS13|\b1\.3\b|tls1\.3", re.IGNORECASE)
+_TLS13_DISABLE_RX = re.compile(r"\b(?:(?:SSL_)?OP_NO_TLSv1_3|no-tlsv13)\b", re.IGNORECASE)
 TLS_LABEL_MAP_LINE = re.compile(r"""\btls\.VersionTLS1[012]\s*:\s*["']TLSv?1""")
 _GO_STRUCT_TAG_LINE = re.compile(r"\bstring\s+`[^`]*(?:flag|cfg|json|yaml):")
 _GO_TLS_PARSER_CALL = re.compile(r"\b(?:ciphers\.TLSVersion|WithTLSMinVersion)\s*\(")
@@ -173,7 +175,7 @@ _RULE_KEYWORDS = {
     "tls-protocols": ("ssl_protocols", "min_version", "minversion", "tls_minimum_protocol_version",
                       "minprotocolversion", "ssl-min-ver", "maxversion", "ssl_min_version",
                       "protocols", "tlsv1", "tls1_", "sslprotocols", "rustls::version",
-                      "connectionspec"),
+                      "connectionspec", "op_no_tlsv1_3", "no-tlsv13", "protocol::tlsv1"),
     "tls-policy": ("ssl_policy", "security_policy", "elbsecuritypolicy", "sslpolicy",
                    "minimum_protocol_version", "minimumprotocolversion", "minimum_tls_version",
                    "min_tls_version", "tlsminversion", "ssl-default-bind-options", "ssl-ciphers"),
@@ -683,7 +685,7 @@ def scan(root, excludes, pqcignore_rules=None, pqcignore_hits=None, long_line_sk
                         ):
                             continue
                         if line_has_tls13 is None:
-                            line_has_tls13 = bool(TLS13_LINE.search(line_code))
+                            line_has_tls13 = bool(TLS13_LINE.search(line_code)) and not _TLS13_DISABLE_RX.search(line_code)
                         if line_has_tls13:
                             continue
                         if fn.endswith(".go") and _GO_MIN_TLS12.search(line_code):

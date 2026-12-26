@@ -371,6 +371,26 @@ class TestRules(unittest.TestCase):
             proto_pos,
         )
 
+    def test_python_manifests_and_tls13_disable_flags(self):
+        lib_pos, _ = scan_repo.scan(os.path.join(FIXTURES_DIR, "crypto-libs", "pos"), [])
+        lib_files = {f["file"] for f in lib_pos if f["rule"] == "crypto-libs"}
+        self.assertIn("requirements.in", lib_files)
+        self.assertIn("packages.config", lib_files)
+
+        lib_neg, _ = scan_repo.scan(os.path.join(FIXTURES_DIR, "crypto-libs", "neg"), [])
+        self.assertNotIn("crypto-libs", [f["rule"] for f in lib_neg])
+
+        proto_pos, _ = scan_repo.scan(os.path.join(FIXTURES_DIR, "tls-protocols", "pos"), [])
+        high_files = {f["file"] for f in proto_pos if f["rule"] == "tls-protocols" and f["severity"] == "HIGH"}
+        for expected in ("disable_tls13.py", "disable_tls13.c", "haproxy_no_tlsv13.cfg", "native_tls12.rs"):
+            self.assertIn(expected, high_files, f"missing HIGH tls-protocols for {expected}")
+
+        proto_neg, _ = scan_repo.scan(os.path.join(FIXTURES_DIR, "tls-protocols", "neg"), [])
+        self.assertFalse(
+            any(f["rule"] == "tls-protocols" and f["file"] == "native_tls13.rs" for f in proto_neg),
+            proto_neg,
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

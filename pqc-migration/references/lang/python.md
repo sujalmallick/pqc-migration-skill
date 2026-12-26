@@ -6,5 +6,5 @@
   - *Vulnerable (Plan/Flexible):* RSA/ECDSA/Ed25519 signing, `jwcrypto`/`PyJWT` asymmetric JWTs, self-signed X.509 generation.
   - *Safe (Ignore):* `AESGCM`/`Fernet` (with 256-bit key), `HS256`, `hashlib.sha256`/`512`, `hmac`, `argon2`/`bcrypt`/`scrypt`.
 - **Replacements:**
-  - TLS KEX: TLS 1.3 `X25519MLKEM768` negotiation depends on the OpenSSL build Python links against (verify `ssl.OPENSSL_VERSION` is 3.5+ and not restricted by `set_ecdh_curve`/`set_ciphers`).
+  - TLS KEX: TLS 1.3 `X25519MLKEM768` negotiation depends on the OpenSSL build Python links against — check with `python -c "import ssl; print(ssl.OPENSSL_VERSION)"` (needs OpenSSL 3.5+ and no `set_ecdh_curve`/`set_ciphers`/`OP_NO_TLSv1_3` downgrade).
   - App KEM / Signatures (`ML-KEM`, `ML-DSA`, `SLH-DSA`): `liboqs-python` or `cryptography` (51.0.0 adds ML-KEM/ML-DSA with OpenSSL 3.5+/AWS-LC/BoringSSL, X.509 ML-DSA per RFC 9881, and OpenSSL 4.1.1 wheels; last checked: 2026-12-24, source: https://cryptography.io/en/latest/changelog/).
