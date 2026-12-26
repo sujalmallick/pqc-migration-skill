@@ -1143,30 +1143,39 @@ def main():
         return payload
 
     def _write_out(out_path, content):
-        parent = os.path.dirname(os.path.abspath(out_path))
-        if parent:
-            os.makedirs(parent, exist_ok=True)
-        with open(out_path, "w", encoding="utf-8", newline="\n") as fh:
-            fh.write(content if content.endswith("\n") else content + "\n")
+        try:
+            parent = os.path.dirname(os.path.abspath(out_path))
+            if parent:
+                os.makedirs(parent, exist_ok=True)
+            with open(out_path, "w", encoding="utf-8", newline="\n") as fh:
+                fh.write(content if content.endswith("\n") else content + "\n")
+        except OSError as exc:
+            print(f"error: failed to write {out_path}: {exc}", file=sys.stderr)
+            return False
+        return True
 
     scripts_dir = os.path.dirname(os.path.abspath(__file__))
     if (args.cbom or args.cbom_out or args.graph or args.graph_out) and scripts_dir not in sys.path:
         sys.path.insert(0, scripts_dir)
 
     if args.json_out:
-        _write_out(args.json_out, json.dumps(_build_json_payload(include_skill_version=True), indent=2))
+        if not _write_out(args.json_out, json.dumps(_build_json_payload(include_skill_version=True), indent=2)):
+            return 2
     if args.sarif_out:
-        _write_out(args.sarif_out, render_sarif(findings))
+        if not _write_out(args.sarif_out, render_sarif(findings)):
+            return 2
     if args.cbom_out:
         import cbom
-        _write_out(args.cbom_out, json.dumps(cbom.build_cbom(findings, root, n, skill_version=SKILL_VERSION), indent=2))
+        if not _write_out(args.cbom_out, json.dumps(cbom.build_cbom(findings, root, n, skill_version=SKILL_VERSION), indent=2)):
+            return 2
     if args.graph_out:
         import graph
         g_out = graph.build_graph(findings, root, n, skill_version=SKILL_VERSION)
-        _write_out(
+        if not _write_out(
             args.graph_out,
             graph.render_mermaid(g_out) if args.graph_format == "mermaid" else json.dumps(g_out, indent=2),
-        )
+        ):
+            return 2
 
     if args.json:
         print(json.dumps(_build_json_payload(), indent=2))
