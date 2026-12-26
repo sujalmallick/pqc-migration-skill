@@ -404,6 +404,21 @@ class TestRules(unittest.TestCase):
         pin_neg, _ = scan_repo.scan(os.path.join(FIXTURES_DIR, "tls-pinning", "neg"), [])
         self.assertNotIn("tls-pinning", [f["rule"] for f in pin_neg])
 
+    def test_go_algo_display_maps_and_cli_usage_suppressed(self):
+        import tempfile
+        kex_neg, _ = scan_repo.scan(os.path.join(FIXTURES_DIR, "kex-ecdh", "neg"), [])
+        self.assertFalse(any(f["rule"] == "kex-ecdh" and f["file"] == "go_display_map.go" for f in kex_neg))
+
+        sign_neg, _ = scan_repo.scan(os.path.join(FIXTURES_DIR, "rsa-sign", "neg"), [])
+        self.assertFalse(any(f["rule"] == "rsa-sign" and f["file"] == "go_display_map.go" for f in sign_neg))
+
+        # Positive control: real protocol constants / calls are still detected.
+        with tempfile.TemporaryDirectory() as td:
+            with open(os.path.join(td, "x25519.go"), "w", encoding="utf-8") as fh:
+                fh.write('package p\nconst x25519Label = "age-encryption.org/v1/X25519"\n')
+            pos, _ = scan_repo.scan(td, [])
+            self.assertTrue(any(f["rule"] == "kex-ecdh" and f["severity"] == "HIGH" for f in pos), pos)
+
 
 if __name__ == "__main__":
     unittest.main()

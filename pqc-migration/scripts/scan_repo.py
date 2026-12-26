@@ -152,6 +152,8 @@ _GO_CURVE_DYNAMIC_APPEND = re.compile(
     r"\bCurvePreferences\s*=\s*append\s*\(\s*[^,]+,\s*(?!tls\.)[A-Za-z_][A-Za-z0-9_]*\s*\)"
 )
 _GO_CURVE_LEN_CHECK = re.compile(r"\blen\s*\([^)]*\bCurvePreferences\s*\)")
+_GO_ALGO_DISPLAY_MAP = re.compile(r'^\s*"(?:X25519|ssh-rsa)"\s*:\s*(?:"|\{)')
+_GO_CLI_USAGE_FLAG = re.compile(r"^\s*-[A-Za-z][A-Za-z0-9_-]*(?:=\S+)?\s{2,}")
 _RUST_WIRE_CODE_LINE = re.compile(r"=>\s*0x[0-9a-fA-F]+\s*,?")
 _QUOTED_ERROR_JWT = re.compile(
     r"""["'][^"']*\b(?:failed to parse|cannot load|invalid pkcs|private key as|\bCA\b)[^"']*["']""",
@@ -651,6 +653,11 @@ def scan(root, excludes, pqcignore_rules=None, pqcignore_hits=None, long_line_sk
                     if cur_rid == "tls-groups" and fn.endswith(".go") and (
                         _GO_CURVE_DYNAMIC_APPEND.search(line_code)
                         or _GO_CURVE_LEN_CHECK.search(line_code)
+                    ):
+                        continue
+                    if fn.endswith(".go") and cur_rid in ("kex-ecdh", "rsa-sign") and (
+                        _GO_ALGO_DISPLAY_MAP.match(line_code)
+                        or (cur_rid == "kex-ecdh" and _GO_CLI_USAGE_FLAG.match(line_code))
                     ):
                         continue
                     if cur_rid in PQ_SUPPRESS:
