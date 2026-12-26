@@ -1077,6 +1077,8 @@ def main():
         ap.error("--max-per-rule requires --full")
     if args.baseline and args.write_baseline:
         ap.error("--baseline and --write-baseline cannot be used together")
+    if args.diff_base and args.write_baseline:
+        ap.error("--diff and --write-baseline cannot be used together")
 
     root = os.path.abspath(args.repo)
     if not os.path.isdir(root):
