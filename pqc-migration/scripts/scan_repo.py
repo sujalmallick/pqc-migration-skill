@@ -180,7 +180,7 @@ _RULE_KEYWORDS = {
     "old-runtime": ("from",),
     "rsa-encrypt": ("publicencrypt", "privatedecrypt", "rsa/ecb", "rsa/none", "cipher.getinstance",
                     "pkcs1_oaep", "pkcs1_v1_5", "padding.oaep", "rsaencryptionpadding",
-                    "encryptoaep", "decryptoaep", "encryptpkcs1v15", "oaepwith",
+                    "encryptoaep", "decryptoaep", "encryptpkcs1v15", "decryptpkcs1v15", "oaepwith",
                     "rsa_public_encrypt", "rsa_private_decrypt", "rsa.encrypt", "rsa.decrypt",
                     "jsencrypt", "rsa-oaep", "rsa1_5", "openssl_public_encrypt",
                     "openssl_private_decrypt", "public_encrypt", "private_decrypt",
