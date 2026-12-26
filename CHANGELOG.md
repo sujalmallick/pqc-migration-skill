@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- **JSON output consistency (`scan_repo.py`)**:
+  - `--json` stdout now includes top-level `skill_version`, matching the `--json-out` payload for the same scan (`#300`). `schema_version` stays `1` (additive field); `tests/golden/report.json` regenerated.
 
 ## v1.0.0 (2026-12-26)
 - **Chat recall & release readiness (`SKILL.md`, `scan_repo.py`)**:

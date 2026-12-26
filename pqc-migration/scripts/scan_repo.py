@@ -1125,10 +1125,10 @@ def main():
     if baseline_fps is not None:
         findings = [f for f in findings if finding_fingerprint(f) not in baseline_fps]
 
-    def _build_json_payload(include_skill_version=False):
+    def _build_json_payload():
+        # Shared by --json and --json-out so both emit the identical schema (#300).
         payload = {"schema_version": 1}
-        if include_skill_version:
-            payload["skill_version"] = SKILL_VERSION
+        payload["skill_version"] = SKILL_VERSION
         payload["files_scanned"] = n
         payload["findings"] = findings
         if is_repo_local:
@@ -1159,8 +1159,9 @@ def main():
     if (args.cbom or args.cbom_out or args.graph or args.graph_out) and scripts_dir not in sys.path:
         sys.path.insert(0, scripts_dir)
 
+    json_text = json.dumps(_build_json_payload(), indent=2) if (args.json or args.json_out) else None
     if args.json_out:
-        _write_out(args.json_out, json.dumps(_build_json_payload(include_skill_version=True), indent=2))
+        _write_out(args.json_out, json_text)
     if args.sarif_out:
         _write_out(args.sarif_out, render_sarif(findings))
     if args.cbom_out:
@@ -1175,7 +1176,7 @@ def main():
         )
 
     if args.json:
-        print(json.dumps(_build_json_payload(), indent=2))
+        print(json_text)
     elif args.sarif:
         print(render_sarif(findings))
     elif args.cbom:
