@@ -107,10 +107,4 @@ jobs:
           fi
           rm -rf tools tests
           git checkout "origin/$BASE_REF" -- tools/ tests/
-          # Intentional golden updates (already gated on a CHANGELOG.md entry by the
-          # format guard above) must be compared against the PR's goldens, not base's.
-          if git diff --name-only "origin/$BASE_REF...HEAD" | grep -q "^tests/golden/"; then
-            echo "PR updates tests/golden/; using the PR's goldens for base-checks."
-            git checkout HEAD -- tests/golden/
-          fi
           python tools/check.py --ci
