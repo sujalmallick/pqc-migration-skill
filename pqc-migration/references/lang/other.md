@@ -2,7 +2,7 @@
 
 - **APIs / directives to grep:**
   - *C/C++ / PHP / Ruby:* `EVP_PKEY_*`, `SSL_CTX_set1_groups_list`, `openssl_public_encrypt`, `OpenSSL::PKey::RSA`/`EC`, `rbnacl`.
-  - *Infra / Helm / K8s / Terraform / CI:* `ssl_protocols`, `ssl_ecdh_curve`, `curvePreferences`, `minVersion`, `ssl_policy`, `minimum_protocol_version`, `origin_ssl_protocols`, `genSelfSignedCert`, `cert-manager`, `cosign`, `gpg`, `ssh-keygen`, `authorized_keys`.
+  - *Infra / Helm / K8s / Terraform / CI:* `ssl_protocols`, `ssl_ecdh_curve`, `ssl_dhparam`, `curvePreferences`, `minVersion`, `ssl_policy`, `minimum_protocol_version`, `origin_ssl_protocols`, `genSelfSignedCert`, `cert-manager`, `cosign`, `gpg`, `ssh-keygen`, `authorized_keys`.
 - **Quantum-vulnerable vs safe:**
   - *Vulnerable (Do now):* TLS 1.2-only policies (`ELBSecurityPolicy-TLS13-1-2-*` without PQ, `TLSv1.2_2021`), classical `curvePreferences` / `ssl_ecdh_curve` overrides, classical SSH KEX.
   - *Vulnerable (Plan/Flexible):* Helm/CI `gpg` or `cosign` release signing, `genSelfSignedCert` / `cert-manager` X.509 issuers, ACME/Gateway TLS certs, `auth_jwt`.

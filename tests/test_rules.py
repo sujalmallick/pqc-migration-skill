@@ -132,6 +132,28 @@ class TestRules(unittest.TestCase):
         crypto_rx.search(long_line)
         self.assertLess(time.monotonic() - t0, 0.2)
 
+    def test_package_json_inline_deps_and_brace_in_string(self):
+        import tempfile
+        cases = {
+            "inline": '{"dependencies": {"elliptic": "^6.5.4", "tweetnacl": "^1.0.3"}}',
+            "inline_section": '{\n  "dependencies": { "elliptic": "^6.5.4" }\n}',
+            "brace_in_string": (
+                '{\n  "dependencies": {\n    "a": "{",\n'
+                '    "elliptic": "^6.5.4"\n  },\n'
+                '  "scripts": { "tweetnacl": "echo hi" }\n}'
+            ),
+        }
+        for name, content in cases.items():
+            with tempfile.TemporaryDirectory() as tmp:
+                with open(os.path.join(tmp, "package.json"), "w", encoding="utf-8") as fh:
+                    fh.write(content)
+                findings, _ = scan_repo.scan(tmp, [])
+                got = [f for f in findings if f["rule"] == "crypto-libs"]
+                self.assertTrue(got, f"{name}: inline elliptic missed; got {findings}")
+                if name == "brace_in_string":
+                    # "scripts" entry must not leak in as a dependency finding.
+                    self.assertEqual(got[0]["lines"], [4])
+
     def test_kex_ecdh_matches_rust_x25519_dalek(self):
         pos_findings, _ = scan_repo.scan(os.path.join(FIXTURES_DIR, "kex-ecdh", "pos"), [])
         rs_rules = [f["rule"] for f in pos_findings if f["file"] == "kex.rs"]
@@ -240,6 +262,20 @@ class TestRules(unittest.TestCase):
                 fh.write("curvePreferences:\n  - CurveP256\n")
             tpl_findings, _ = scan_repo.scan(tmp, [])
             self.assertIn("tls-groups", [f["rule"] for f in tpl_findings if f["file"] == "_tls.tpl"])
+
+    def test_tls_groups_matches_nginx_ssl_dhparam(self):
+        pos_findings, _ = scan_repo.scan(os.path.join(FIXTURES_DIR, "tls-groups", "pos"), [])
+        dh = next(f for f in pos_findings if f["rule"] == "tls-groups" and f["file"] == "nginx_dhparam.conf")
+        self.assertEqual((dh["severity"], dh["confidence"], dh["lines"]), ("HIGH", "high", [3]))
+        neg_findings, _ = scan_repo.scan(os.path.join(FIXTURES_DIR, "tls-groups", "neg"), [])
+        self.assertNotIn("nginx_dhparam.conf", [f["file"] for f in neg_findings if f["rule"] == "tls-groups"])
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            with open(os.path.join(tmp, "nginx.conf"), "w", encoding="utf-8") as fh:
+                fh.write("# ssl_dhparam /etc/nginx/dhparam.pem;\n")
+            commented, _ = scan_repo.scan(tmp, [])
+            dh = next(f for f in commented if f["rule"] == "tls-groups")
+            self.assertEqual((dh["severity"], dh["confidence"]), ("INFO", "low"))
 
     def test_pqc_present_2026_tokens(self):
         pos_findings, _ = scan_repo.scan(os.path.join(FIXTURES_DIR, "pqc-present", "pos"), [])

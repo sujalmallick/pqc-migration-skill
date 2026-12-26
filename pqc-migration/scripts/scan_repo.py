@@ -53,7 +53,7 @@ RULES = [
      r"(\b(?:createECDH|createDiffieHellman|ECDiffieHellman|X25519|x25519|x25519_dalek|dh\.generate_parameters|KeyAgreement\.getInstance)\b|(?<!\.)\bECDH\b|crypto/ecdh|\becdh\.(?:P256|P384|P521)\(\)|\bcrypto\.diffieHellman\b|aws_lc_rs::(?:agreement|kem)|ring::agreement)",
      "Classical key agreement. Use a hybrid (X25519MLKEM768) or ML-KEM instead.", None),
     ("tls-groups", "key-exchange", "HIGH",
-     r"(ssl_ecdh_curve|ssl_conf_command\s+Groups|SSLOpenSSLConfCmd\s+Groups|ecdhCurve|ecdh_curves|CurvePreferences|curvePreferences|supported_groups|^\s*curves\s+[A-Za-z0-9:_-]+|\bcurves\s+(?:X25519|P-256|P-384|P-521|prime256v1|secp\d+r\d|ffdhe\d+|X448)\b)",
+     r"(ssl_ecdh_curve|\bssl_dhparam\b|ssl_conf_command\s+Groups|SSLOpenSSLConfCmd\s+Groups|ecdhCurve|ecdh_curves|CurvePreferences|curvePreferences|supported_groups|^\s*curves\s+[A-Za-z0-9:_-]+|\bcurves\s+(?:X25519|P-256|P-384|P-521|prime256v1|secp\d+r\d|ffdhe\d+|X448)\b)",
      "TLS group/curve config. Make sure X25519MLKEM768 is listed first (needs TLS 1.3 + OpenSSL 3.5+/BoringSSL/Go 1.24+).", None),
     ("tls-protocols", "key-exchange", "HIGH",
      r"(ssl_protocols[^;\n]*|(min_?version|MinVersion|tls_minimum_protocol_version|minProtocolVersion|ssl-min-ver)[^\n]*TLS[^\n]*|MaxVersion\s*[:=]\s*[^\n]*(?:VersionTLS1[012]\b|TLSv?1[._][012]\b|Tls1[012]\b|TLS1_[012]\b)|ssl_min_version[^\n]*|nginx\.ingress\.kubernetes\.io/ssl-protocols[^\n]*|protocols\s+tls1\.[012]\b|TLSv1\.[012]\b|TLSv1_[012]\b|TLSv1\.2\b|TLS1_(?:[12]_)?VERSION\b|\bSslProtocols\.Tls1[012]?\b|\brustls::version::TLS1[012]\b)",
@@ -161,7 +161,7 @@ COMPILED = [(i, c, s, re.compile(p, re.IGNORECASE if i in {"tls-protocols", "old
 _RULE_KEYWORDS = {
     "kex-ecdh": ("ecdh", "diffiehellman", "x25519", "dh.generate_parameters", "keyagreement.getinstance",
                  "aws_lc_rs::agreement", "aws_lc_rs::kem", "ring::agreement"),
-    "tls-groups": ("ssl_ecdh_curve", "ssl_conf_command", "sslopensslconfcmd", "ecdhcurve", "ecdh_curves",
+    "tls-groups": ("ssl_ecdh_curve", "ssl_dhparam", "ssl_conf_command", "sslopensslconfcmd", "ecdhcurve", "ecdh_curves",
                    "curvepreferences", "supported_groups", "curves"),
     "tls-protocols": ("ssl_protocols", "min_version", "minversion", "tls_minimum_protocol_version",
                       "minprotocolversion", "ssl-min-ver", "maxversion", "ssl_min_version",
@@ -481,25 +481,64 @@ def _detect_go_124_plus(root):
 
 
 def _package_json_dep_lines(file_lines):
-    """Return 1-indexed line numbers inside dependencies/devDependencies/peerDependencies/optionalDependencies."""
-    allowed_keys = ('"dependencies"', '"devDependencies"', '"peerDependencies"', '"optionalDependencies"')
+    """Return 1-indexed line numbers of dependency entries in package.json.
+
+    Tokenizes the JSON (string-aware) instead of counting braces per line, so
+    single-line/inline dependency objects are found and braces inside string
+    values cannot corrupt section tracking (e.g. leak "scripts" entries).
+    """
+    allowed_keys = {"dependencies", "devDependencies", "peerDependencies", "optionalDependencies"}
+    text = "\n".join(file_lines)
     dep_lines = set()
-    in_deps = False
-    depth = 0
-    for idx, ln in enumerate(file_lines, 1):
-        if not in_deps:
-            stripped = ln.strip()
-            if any(stripped.startswith(k + ":") or stripped.startswith(k + " :") for k in allowed_keys):
-                if "{" in stripped:
-                    in_deps = True
-                    depth = stripped.count("{") - stripped.count("}")
-                    if depth <= 0:
-                        in_deps = False
+    # Stack frames: [kind, pending_key, is_dep_section]; kind is "{" or "[".
+    stack = []
+    i, n, line = 0, len(text), 1
+    while i < n:
+        ch = text[i]
+        if ch == "\n":
+            line += 1
+            i += 1
+        elif ch == '"':
+            start, start_line = i, line
+            i += 1
+            while i < n:
+                if text[i] == "\\":
+                    i += 2
+                    continue
+                if text[i] == "\n":
+                    line += 1
+                elif text[i] == '"':
+                    i += 1
+                    break
+                i += 1
+            if stack and stack[-1][0] == "{" and stack[-1][1] is None:
+                # A string where a key is expected: it is an object key.
+                try:
+                    key = json.loads(text[start:i])
+                except ValueError:
+                    key = text[start + 1:i - 1]
+                stack[-1][1] = key
+                if stack[-1][2]:
+                    dep_lines.add(start_line)
+        elif ch in "{[":
+            is_dep = (
+                ch == "{" and len(stack) == 1 and stack[0][0] == "{"
+                and stack[0][1] in allowed_keys
+            )
+            stack.append([ch, None, is_dep])
+            i += 1
+        elif ch in "}]":
+            if stack:
+                stack.pop()
+            if stack and stack[-1][0] == "{":
+                stack[-1][1] = None
+            i += 1
+        elif ch == ",":
+            if stack and stack[-1][0] == "{":
+                stack[-1][1] = None
+            i += 1
         else:
-            dep_lines.add(idx)
-            depth += ln.count("{") - ln.count("}")
-            if depth <= 0:
-                in_deps = False
+            i += 1
     return dep_lines
 
 
