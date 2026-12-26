@@ -1,0 +1,2 @@
+tls:
+  minVersion: "VersionTLS12" # legacy fallback

@@ -688,14 +688,14 @@ def main():
 
     # ---- Stage 3b: per-language reference files ----
     import re
-    expected_langs = ["go.md", "python.md", "node.md", "java.md", "dotnet.md", "rust.md", "other.md"]
+    expected_langs = ["go.md", "python.md", "node.md", "java.md", "dotnet.md", "rust.md", "mobile.md", "other.md"]
     lang_dir = os.path.join(skill_root, "references", "lang")
     all_exist = all(os.path.isfile(os.path.join(lang_dir, lf)) for lf in expected_langs)
     skill_text_3b = open(os.path.join(skill_root, "SKILL.md"), encoding="utf-8").read()
     all_reffd = all(f"references/lang/{lf}" in skill_text_3b for lf in expected_langs)
     lang_refs = re.findall(r"references/lang/[A-Za-z0-9_.-]+", skill_text_3b)
     dangling_lang = [r for r in lang_refs if not os.path.isfile(os.path.join(skill_root, r))]
-    check("All 7 per-language reference files exist, are referenced in SKILL.md, with no dangling refs", all_exist and all_reffd and not dangling_lang, f"dangling={dangling_lang}")
+    check("All 8 per-language reference files exist, are referenced in SKILL.md, with no dangling refs", all_exist and all_reffd and not dangling_lang, f"dangling={dangling_lang}")
 
     # ---- Issue #7: skipped lines > MAX_LINE_LEN are reported, not silently dropped ----
     with tempfile.TemporaryDirectory() as ll_dir:

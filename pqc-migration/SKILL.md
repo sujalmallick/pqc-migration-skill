@@ -6,7 +6,7 @@ compatibility: Python 3.8+ (stdlib only); openssl 3.5+ CLI needed only for live 
 
 # Post-quantum migration (RSA/ECC to PQC)
 
-> Version: `0.1.0-beta.6`
+> Version: `1.0.0`
 
 Goal: find every place a repo or deployment relies on quantum-vulnerable public-key crypto,
 rank them by real risk, and give the user a concrete, ordered plan with exact changes.
@@ -31,9 +31,10 @@ Symmetric crypto (AES-256, SHA-2/3) is fine; don't flag it. AES-128 is not broke
 
 ### 1. Inventory
 Script paths are relative to this skill's folder (use the absolute path if you're
-elsewhere). Use `python` on Windows, `python3` elsewhere. On a new machine, first run
-`python scripts/selftest.py` and confirm it prints "All self-tests passed." If it doesn't,
-tell the user the scanner is unreliable here. Setup help for other agents is in
+elsewhere). Use `python` on Windows, `python3` elsewhere. Run `python scripts/selftest.py` once on a new machine or after upgrading the skill and
+confirm it prints "All self-tests passed." (skip it if this version is already verified in
+the current environment). If it fails, tell the user the scanner is unreliable here. Batch
+reads of needed `references/` files in a single turn. Setup help for other agents is in
 `references/agent-setup.md`.
 
 Route `$ARGUMENTS` when invoked as a slash command:
@@ -98,15 +99,16 @@ Load **only** the per-language reference file(s) for languages detected in the r
 - Java/JVM (`pom.xml`, `build.gradle*`, `*.java`, `*.kt`): `references/lang/java.md`
 - .NET (`*.csproj`, `*.cs`): `references/lang/dotnet.md`
 - Rust (`Cargo.toml`, `*.rs`): `references/lang/rust.md`
+- Mobile / React Native (`react-native`, `expo`, `Podfile`, `Package.swift`, `*.swift`, `*.kt`): `references/lang/mobile.md`
 - Other / Infra (C/C++, PHP, Ruby, Helm, K8s, Terraform, NGINX): `references/lang/other.md`
 
 ### 4. Deliver the plan
 Load `references/report-template.md` and write the full findings inventory + action-plan table to `pqc-report-full.md` (the **single allowed file write**: state the exact path, prefer writing outside the repo working tree, or ask first and suggest `.gitignore`). When running inside this repo, validate it with `python tools/check_report.py --full pqc-report-full.md`.
 
-In chat, keep the report ~25 lines using these 7 blocks in order (skip only if empty):
+In chat, keep the report ~25 lines using these 7 blocks in order (skip only if empty). Do not drop any distinct confirmed category from `pqc-report-full.md`; group related files onto one line instead:
 1. `VERDICT:` one sentence summary.
 2. `DO NOW` (max 5 lines): `- <file:line> | <current> -> <replacement + version> | <action>` (group related files on one line instead of dropping urgent categories).
-3. `PLAN LATER`: one line each (`- <file:line> | <current> -> <replacement> | <when/why>`).
+3. `PLAN LATER`: one line each (`- <file:line> | <current> -> <replacement> | <when/why>`) — include signing/cosigning keys (e.g., `cosign`, `witness`) found in Helm values or CI workflows.
 4. `KEEP FLEXIBLE`: one line each (make swappable; don't change yet).
 5. `SKIPPED:` one line count and reason.
 6. `VERIFY`: 1–3 exact commands to confirm the fix.

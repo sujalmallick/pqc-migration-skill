@@ -105,6 +105,25 @@ jobs:
             echo "Base branch origin/$BASE_REF does not have tools/check.py and tests/ yet; skipping base-checks until merged."
             exit 0
           fi
+          # Preserve only brand-new rule fixture dirs added by this PR so new-rule PRs can pass
+          # test_every_rule_has_pos_and_neg_fixtures while keeping all base tools/ and tests/ locked.
+          NEW_FIXTURES=$(mktemp -d)
+          trap 'rm -rf "$NEW_FIXTURES"' EXIT
+          if [ -d tests/fixtures/rules ]; then
+            for d in tests/fixtures/rules/*/; do
+              [ -d "$d" ] || continue
+              rule=$(basename "$d")
+              if ! git ls-tree -d "origin/$BASE_REF" -- "tests/fixtures/rules/$rule" | grep -q .; then
+                cp -r "$d" "$NEW_FIXTURES/$rule"
+              fi
+            done
+          fi
           rm -rf tools tests
           git checkout "origin/$BASE_REF" -- tools/ tests/
+          if [ -d "$NEW_FIXTURES" ]; then
+            for d in "$NEW_FIXTURES"/*/; do
+              [ -d "$d" ] || continue
+              cp -r "$d" "tests/fixtures/rules/$(basename "$d")"
+            done
+          fi
           python tools/check.py --ci

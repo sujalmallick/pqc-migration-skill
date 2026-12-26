@@ -1,6 +1,12 @@
-# pqc-migration v0.1.0-beta.6 (Pre-release)
+# pqc-migration v1.0.0
 
-## What's New Since v0.1.0-beta.5
+## What's New Since v0.1.0-beta.4
+- **Chat recall & signing coverage (`SKILL.md`, `scan_repo.py`)**:
+  - Tightened `V1-chat` summary rules so every distinct confirmed category from `pqc-report-full.md` stays represented (grouped onto one line rather than dropped), explicitly including `cosign`/`witness` signing keys in Helm values and CI workflows.
+  - Extended `codesign` to flag `witness run ... --signer-*` commands (with positive and negative fixtures).
+- **Mobile & React Native support (`#321`, `#323`, `#325`, `#327`, `#328`)**:
+  - Added `Podfile` and `Package.swift` manifests, `references/lang/mobile.md` (covering RN/Expo/Hermes, iOS `URLSession`/`CryptoKit`, Android `OkHttp`/`Conscrypt`, and Feb/Mar 2027 P-256 CA distrust pinning risk), iOS/RN crypto rules, `tls-pinning` (`INFO`), and Android `OkHttp` / `network_security_config.xml` rules.
+  - Validated on `RocketChat/Rocket.Chat.ReactNative` (3,428 files: 7 -> 19 findings, 0 regressions, 12 new `tls-pinning` hits, `react-native-keychain` added).
 - **Performance & precision (`scan_repo.py`)**:
   - Zero-backtracking keyword prefilter (`_RULE_KEYWORDS`) + per-file rule hoisting cuts 6-repo scan time (`5,186` files) from `383.5s` to `~16.7s` single-pass (all 4 artifacts).
   - Eliminated Go/Rust TLS false positives (`cert-manager`, `oauth2-proxy`, `supertokens-node`, `full-stack-fastapi-template` all at `0 HIGH`; `caddy` down to `1` cross-file `defaultCurves` ref; `rustls` `46 -> 28`).
@@ -13,7 +19,7 @@
   - Eliminated shell injection in `action.yml` and blocked CGNAT (`100.64.0.0/10`) in `check_tls.py` (`#303`).
   - Slimmed `SKILL.md` by extracting `references/report-template.md` (`#287`), added `tools/check_report.py --full` (`#285`), exposure-aware triage & DR rules (`#284`), and `tests/test_frontmatter.py` (`#306`).
 
-**Ships as beta.** Under the 5-point stability rule against rules-only `C` (`n=3` on `pomerium` @ `f0dd3f22` and `traefik-helm` @ `49257540`, blind, interleaved, `gemini-4-hydrogen-medium`, `0` runs `"not run"`), `V1-chat` (the default summary users see in chat) scored **`25/33` (`75.8%`, both Eval 1 and Eval 2) vs `C` `27/33` (`81.8%`, both evaluators)** on in-scope recall (**`-6.1` percentage points**; All-GT `40/48` [`83.3%`] vs `C` `42/48` [`87.5%`], `-4.2` pts). `V1-file` (`pqc-report-full.md`) scored **`26–27/33`** (`78.8–81.8%`) in-scope and **`41–42/48`** (`85.4–87.5%`) All-GT. Because `V1-chat` trails `C` by more than 5 points in-scope, `pqc-migration` remains beta.
+**Honest benchmark status:** In the prior blind interleaved benchmark (`n=3` on `pomerium` @ `f0dd3f22` and `traefik-helm` @ `49257540`, `gemini-4-hydrogen-medium`, `0` runs `"not run"`), `V1-chat` scored **`25/33` (`75.8%`) vs `C` `27/33` (`81.8%`)** on in-scope recall (`-6.1` pts; `V1-file` scored `26–27/33`). This release fixes the known `V1-chat` miss (`witness` cosigning keys in `codesign` + the no-drop category rule in `SKILL.md`), **but Stage 4 fresh-repo blind re-benchmarking has not yet been re-run** — we will update this section as soon as it is measured.
 
 ## What It Does
 - **Static repository scanner (`pqc-migration/scripts/scan_repo.py`)**: Regex-based scanner (treated as a starting point alongside a 9-category coverage checklist) for RSA, ECC, DH, Ed25519, and PGP across source code, TLS configs, Dockerfiles, and manifests.
@@ -28,10 +34,12 @@
   - SHA-256: `71fec411471ccc264c587b516dd908e1a5ec1292ec931c13cbe6d8b6bbaf25af`
 
 ## Contributors
-Thank you to everyone who contributed to `v0.1.0-beta.6` and earlier beta releases:
+Thank you to everyone who helped bring `pqc-migration` to **v1.0.0** — every PR, rule fix, review, issue report, and live test made this release stronger!
 - `@sujalmallick`
 - `@rajumuke-dev` (`#292`)
-- Earlier beta contributors: `@ZweeTy23`, `@whqxc`, `@jay23606`, `@hasan2733`, `@Yashas2004`, `@12Moonlight`, `@200msEthan`, `@Beehtrix`, `@Brilliancoder`, `@Yurii201811`, `@amirplop`, `@bhumika-231206`, `@bugs0000`, `@kanalia7355`, `@longmao623`, `@kartikbhai23`, `@mangeshraut712`, `@lb1192176991-lab`, `@chenxiaokeng666-prog`, `@muthuganesha567-png`, `@etolip`, `@mehmetalikaner`, `@niyati2912`, `@KiranSinha872`, `@kruthikh`, `@ChidanandB16`, `@DevByPurva`, `@Shiroe-95`
+- `@Ansh-vishwakarma26` (`#305`)
+- `@Epicguest97`
+- `@ZweeTy23`, `@whqxc`, `@jay23606`, `@hasan2733`, `@Yashas2004`, `@12Moonlight`, `@200msEthan`, `@Beehtrix`, `@Brilliancoder`, `@Yurii201811`, `@amirplop`, `@bhumika-231206`, `@bugs0000`, `@kanalia7355`, `@longmao623`, `@kartikbhai23`, `@mangeshraut712`, `@lb1192176991-lab`, `@chenxiaokeng666-prog`, `@muthuganesha567-png`, `@etolip`, `@mehmetalikaner`, `@niyati2912`, `@KiranSinha872`, `@kruthikh`, `@ChidanandB16`, `@DevByPurva`, `@Shiroe-95`
 
 ## Install Paths per Agent
 

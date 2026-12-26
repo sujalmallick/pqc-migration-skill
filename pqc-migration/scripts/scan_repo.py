@@ -36,27 +36,29 @@ MAX_BYTES = 1_000_000
 MAX_LINE_LEN = 2000
 MAX_BASELINE_BYTES = 5_000_000
 MAX_SKIPPED_FILES_PER_REASON = 50
-SKILL_VERSION = "0.1.0-beta.6"
+SKILL_VERSION = "1.0.0"
 _VALID_GIT_REF_RE = re.compile(r"^[A-Za-z0-9._/@^~:-]+$")
 SEV_ORDER = {"HIGH": 0, "MEDIUM": 1, "LOW": 2, "INFO": 3}
 
 MANIFESTS = ["package.json", "requirements*.txt", "pyproject.toml", "Pipfile",
              "setup.py", "setup.cfg",
              "go.mod", "pom.xml", "build.gradle*", "Cargo.toml", "Gemfile",
-             "composer.json", "*.csproj", "Directory.Packages.props"]
+             "composer.json", "*.csproj", "Directory.Packages.props",
+             "Podfile", "Package.swift"]
 DOCKER_FILES = ["Dockerfile*", "*.dockerfile", "Containerfile*", "docker-compose*.yml", "docker-compose*.yaml"]
 
 # (id, category, severity, regex, note, optional filename globs)
 RULES = [
     # ---- Key exchange (HNDL: highest priority) ----
     ("kex-ecdh", "key-exchange", "HIGH",
-     r"(\b(?:createECDH|createDiffieHellman|ECDiffieHellman|X25519|x25519|x25519_dalek|dh\.generate_parameters|KeyAgreement\.getInstance)\b|(?<!\.)\bECDH\b|crypto/ecdh|\becdh\.(?:P256|P384|P521)\(\)|\bcrypto\.diffieHellman\b|aws_lc_rs::(?:agreement|kem)|ring::agreement)",
+     r"(\b(?:createECDH|createDiffieHellman|ECDiffieHellman|X25519|x25519|x25519_dalek|dh\.generate_parameters|KeyAgreement\.getInstance)\b|(?<!\.)\bECDH\b|crypto/ecdh|\becdh\.(?:P256|P384|P521)\(\)|\bcrypto\.diffieHellman\b|aws_lc_rs::(?:agreement|kem)|ring::agreement|(?:P256|P384|P521|Curve25519)\.KeyAgreement\b)",
      "Classical key agreement. Use a hybrid (X25519MLKEM768) or ML-KEM instead.", None),
     ("tls-groups", "key-exchange", "HIGH",
-     r"(ssl_ecdh_curve|ssl_conf_command\s+Groups|SSLOpenSSLConfCmd\s+Groups|ecdhCurve|ecdh_curves|CurvePreferences|curvePreferences|supported_groups|^\s*curves\s+[A-Za-z0-9:_-]+|\bcurves\s+(?:X25519|P-256|P-384|P-521|prime256v1|secp\d+r\d|ffdhe\d+|X448)\b)",
+     r"(ssl_ecdh_curve|\bssl_dhparam\b|ssl_conf_command\s+Groups|SSLOpenSSLConfCmd\s+Groups|ecdhCurve|ecdh_curves|CurvePreferences|curvePreferences|supported_groups|^\s*curves\s+[A-Za-z0-9:_-]+|\bcurves\s+(?:X25519|P-256|P-384|P-521|prime256v1|secp\d+r\d|ffdhe\d+|X448)\b)",
      "TLS group/curve config. Make sure X25519MLKEM768 is listed first (needs TLS 1.3 + OpenSSL 3.5+/BoringSSL/Go 1.24+).", None),
     ("tls-protocols", "key-exchange", "HIGH",
-     r"(ssl_protocols[^;\n]*|(min_?version|MinVersion|tls_minimum_protocol_version|minProtocolVersion|ssl-min-ver)[^\n]*TLS[^\n]*|MaxVersion\s*[:=]\s*[^\n]*(?:VersionTLS1[012]\b|TLSv?1[._][012]\b|Tls1[012]\b|TLS1_[012]\b)|ssl_min_version[^\n]*|nginx\.ingress\.kubernetes\.io/ssl-protocols[^\n]*|protocols\s+tls1\.[012]\b|TLSv1\.[012]\b|TLSv1_[012]\b|TLSv1\.2\b|TLS1_(?:[12]_)?VERSION\b|\bSslProtocols\.Tls1[012]?\b|\brustls::version::TLS1[012]\b)",
+     r"(ssl_protocols[^;\n]*|(min_?version|MinVersion|tls_minimum_protocol_version|minProtocolVersion|ssl-min-ver)[^\n]*TLS[^\n]*|MaxVersion\s*[:=]\s*[^\n]*(?:VersionTLS1[012]\b|TLSv?1[._][012]\b|Tls1[012]\b|TLS1_[012]\b)|ssl_min_version[^\n]*|nginx\.ingress\.kubernetes\.io/ssl-protocols[^\n]*|"
+     r"protocols\s+tls1\.[012]\b|TLSv1\.[012]\b|TLSv1_[012]\b|TLSv1\.2\b|TLS1_(?:[12]_)?VERSION\b|\bSslProtocols\.Tls1[012]?\b|\brustls::version::TLS1[012]\b|\bConnectionSpec\.COMPATIBLE_TLS\b)",
      "TLS version config without TLS 1.3. Hybrid PQ key exchange only works on TLS 1.3: enable it.", None),
 
     ("tls-policy", "key-exchange", "LOW",
@@ -70,7 +72,7 @@ RULES = [
     # ---- Encryption with asymmetric keys (HNDL) ----
     ("rsa-encrypt", "encryption", "HIGH",
      r"(\bpublicEncrypt|\bprivateDecrypt|RSA/ECB|RSA/NONE|Cipher\.getInstance\(\s*[\"']RSA|\bPKCS1_OAEP|\bPKCS1_v1_5|\bpadding\.OAEP\b|\bRSAEncryptionPadding\b|\bEncryptOAEP|\bDecryptOAEP|\bEncryptPKCS1v15|\bOAEPWith|"
-     r"\bRSA_public_encrypt|\bRSA_private_decrypt|\brsa\.encrypt|\brsa\.decrypt|\bJSEncrypt|RSA-OAEP|RSA1_5|RSA-OAEP-256|\bopenssl_public_encrypt|\bopenssl_private_decrypt|\.public_encrypt\b|\.private_decrypt\b|\bPkcs1v15Encrypt|Oaep::new)",
+     r"\bRSA_public_encrypt|\bRSA_private_decrypt|\brsa\.encrypt|\brsa\.decrypt|\bJSEncrypt|RSA-OAEP|RSA1_5|RSA-OAEP-256|\bopenssl_public_encrypt|\bopenssl_private_decrypt|\.public_encrypt\b|\.private_decrypt\b|\bPkcs1v15Encrypt|Oaep::new|\bSecKeyCreateEncryptedData\b|\bSecKeyCreateDecryptedData\b)",
      "RSA used to encrypt data or wrap keys. Harvestable. Move to hybrid KEM (ML-KEM + AES-256-GCM, e.g. HPKE).", None),
     ("pgp-encrypt", "encryption", "HIGH",
      r"(\bopenpgp\.Encrypt|\bopenpgp\.ReadMessage|go-crypto/openpgp|\bopenpgpjs\b|\bPGPainless\b|org\.bouncycastle\.openpgp|\bpython-gnupg\b|\bgnupg\.GPG\b|\bgpg\s+(?:-e|--encrypt|-d|--decrypt)\b)",
@@ -83,7 +85,7 @@ RULES = [
     ("ecc-keygen", "key-generation", "MEDIUM",
      r"(\bCrypto\.PublicKey\.ECC\b|\bfrom\s+Crypto\.PublicKey\s+import\s+ECC\b|"
      r"ec\.generate_private_key|ecdsa\.GenerateKey|pki\.GenerateECPrivateKey\s*\(|elliptic\.P(256|384|521)|KeyPairGenerator\.getInstance\(\s*[\"'](?:EC|Ed25519|Ed448|EdDSA)|"
-     r"\bECGenParameterSpec\b|ed25519\.GenerateKey|Ed25519PrivateKey|generateKeyPair(Sync)?\(\s*[\"'](ec|ed25519)|openssl\s+ecparam|openssl\s+genpkey[^\n]*?-algorithm\s+(?i:EC|ED25519|X25519)\b|OpenSSL::PKey::EC\.(?:generate|new)\s*\(|ECDsa\.Create|p256::|p384::|SigningKey::random|ssh-keygen[^\n]*-t\s+(ecdsa|ed25519))",
+     r"\bECGenParameterSpec\b|ed25519\.GenerateKey|Ed25519PrivateKey|generateKeyPair(Sync)?\(\s*[\"'](ec|ed25519)|openssl\s+ecparam|openssl\s+genpkey[^\n]*?-algorithm\s+(?i:EC|ED25519|X25519)\b|OpenSSL::PKey::EC\.(?:generate|new)\s*\(|ECDsa\.Create|p256::|p384::|SigningKey::random|ssh-keygen[^\n]*-t\s+(ecdsa|ed25519)|\bSecKeyCreateRandomKey\b|(?:P256|P384|P521|Curve25519)\.Signing\.PrivateKey\b)",
      "Elliptic-curve keys are also broken by Shor's algorithm. Treat like RSA.", None),
     ("dsa-keygen", "key-generation", "MEDIUM",
      r"(?:\bdsa\s*\.\s*generate_(?:private_key|parameters)\s*\("
@@ -108,7 +110,7 @@ RULES = [
      r"Crypto\.Signature\.(?:pkcs1_15|pss)\b|from\s+Crypto\.Signature\s+import\s+(?:[^\n#]*,\s*)?(?:pkcs1_15|pss)\b|ssh-rsa(?!\s+AAAA)|ecdsa-sha2(?!-\S+\s+AAAA)(?!\s+AAAA))",
      "Classical asymmetric signing/verification. Long-lived signatures (code, firmware, documents) are higher priority.", None),
     ("codesign", "signature", "MEDIUM",
-     r"(gpg\s+(?:--(?:sign|detach-sign|clearsign)|-s\b)|cosign\s+(?:sign|attest)\b|signtool|jarsigner|codesign\s|minisign|openssl\s+dgst\s+-sign)",
+     r"(gpg\s+(?:--(?:sign|detach-sign|clearsign)|-s\b)|cosign\s+(?:sign|attest)\b|witness\s+run\b[^\n]*--signer-|signtool|jarsigner|codesign\s|minisign|openssl\s+dgst\s+-sign)",
      "Code/artifact signing. Long-lived: plan ML-DSA / SLH-DSA (or hybrid) as tooling matures.", None),
 
     # ---- Key / cert material ----
@@ -118,8 +120,13 @@ RULES = [
 
     # ---- Libraries ----
     ("crypto-libs", "library", "INFO",
-     r"(?i)(?<![\w.-])[\"']?(?:[\w./-]{0,64}(?:crypto|jwt|jose|jwk|pgp|gpg|ssl|tls|\brsa|ecdsa|x509)[\w./-]{0,64}|jsonwebtoken|node-forge|ring|p256|p384|k256|elliptic|tweetnacl|ed25519-dalek)[\"']?\s*(?:[:=<>~^\"']|\sv\d)",
+     r"(?i)(?<![\w.-])[\"']?(?:[\w./-]{0,64}(?:crypto|jwt|jose|jwk|pgp|gpg|ssl|tls|\brsa|ecdsa|x509)[\w./-]{0,64}|jsonwebtoken|node-forge|ring|p256|p384|k256|elliptic|tweetnacl|ed25519-dalek|trustkit|react-native-keychain|expo-secure-store)[\"']?\s*(?:[:=<>~^\"']|\sv\d)",
      "Crypto library dependency. Check whether the pinned version has ML-KEM/ML-DSA support.", MANIFESTS),
+
+    # ---- Mobile certificate pinning (2027 P-256 CA distrust review) ----
+    ("tls-pinning", "key-exchange", "INFO",
+     r"(?:\b(?:TrustKit|sslPinning|CertificatePinner)\b|react-native-ssl-pinning|<pin-set\b)",
+     "Certificate/public-key pinning config. Review before Feb/Mar 2027 P-256 CA distrust so CA rotation does not break mobile clients.", None),
 
     # ---- Outbound backups / uploads (lead for manual review) ----
     ("backup-upload", "backup", "INFO",
@@ -160,12 +167,13 @@ COMPILED = [(i, c, s, re.compile(p, re.IGNORECASE if i in {"tls-protocols", "old
 # Lowercase literal substrings guaranteed to appear in any match for each rule (fast C-level prefilter).
 _RULE_KEYWORDS = {
     "kex-ecdh": ("ecdh", "diffiehellman", "x25519", "dh.generate_parameters", "keyagreement.getinstance",
-                 "aws_lc_rs::agreement", "aws_lc_rs::kem", "ring::agreement"),
-    "tls-groups": ("ssl_ecdh_curve", "ssl_conf_command", "sslopensslconfcmd", "ecdhcurve", "ecdh_curves",
+                 "aws_lc_rs::agreement", "aws_lc_rs::kem", "ring::agreement", ".keyagreement"),
+    "tls-groups": ("ssl_ecdh_curve", "ssl_dhparam", "ssl_conf_command", "sslopensslconfcmd", "ecdhcurve", "ecdh_curves",
                    "curvepreferences", "supported_groups", "curves"),
     "tls-protocols": ("ssl_protocols", "min_version", "minversion", "tls_minimum_protocol_version",
                       "minprotocolversion", "ssl-min-ver", "maxversion", "ssl_min_version",
-                      "protocols", "tlsv1", "tls1_", "sslprotocols", "rustls::version"),
+                      "protocols", "tlsv1", "tls1_", "sslprotocols", "rustls::version",
+                      "connectionspec"),
     "tls-policy": ("ssl_policy", "security_policy", "elbsecuritypolicy", "sslpolicy",
                    "minimum_protocol_version", "minimumprotocolversion", "minimum_tls_version",
                    "min_tls_version", "tlsminversion", "ssl-default-bind-options", "ssl-ciphers"),
@@ -176,13 +184,14 @@ _RULE_KEYWORDS = {
                     "rsa_public_encrypt", "rsa_private_decrypt", "rsa.encrypt", "rsa.decrypt",
                     "jsencrypt", "rsa-oaep", "rsa1_5", "openssl_public_encrypt",
                     "openssl_private_decrypt", "public_encrypt", "private_decrypt",
-                    "pkcs1v15encrypt", "oaep::new"),
+                    "pkcs1v15encrypt", "oaep::new", "seckeycreateencrypteddata", "seckeycreatedecrypteddata"),
     "pgp-encrypt": ("openpgp", "pgpainless", "python-gnupg", "gnupg.gpg", "gpg"),
     "rsa-keygen": ("rsa", "generatekeypair", "keypairgenerator", "openssl", "genrsa", "genpkey",
                    "pki.generatersaprivatekey"),
     "ecc-keygen": ("ecc", "ec.generate_private_key", "ecdsa", "elliptic.p", "keypairgenerator",
                    "ecgenparameterspec", "ed25519", "generatekeypair", "openssl", "pkey::ec",
-                   "p256::", "p384::", "signingkey::random", "ssh-keygen", "pki.generateecprivatekey"),
+                   "p256::", "p384::", "signingkey::random", "ssh-keygen", "pki.generateecprivatekey",
+                   "seckeycreaterandomkey", "signing.privatekey"),
     "dsa-keygen": ("dsa", "keypairgenerator", "generatekeypair", "openssl"),
     "jwt-sig": ("rs256", "rs384", "rs512", "ps256", "ps384", "ps512", "es256", "es384", "es512", "eddsa",
                 "jwtverify", "signjwt", "createremotejwkset", "importpkcs8", "importspki", "importjwk",
@@ -192,11 +201,13 @@ _RULE_KEYWORDS = {
                  "rsa.sign", "rsa.verify", "ecdsa.", "x509.", "ed25519.",
                  "aws_lc_rs::signature", "ring::signature",
                  "crypto.signature", "ssh-rsa", "ecdsa-sha2"),
-    "codesign": ("gpg", "cosign", "signtool", "jarsigner", "codesign", "minisign", "openssl"),
+    "codesign": ("gpg", "cosign", "witness", "signtool", "jarsigner", "codesign", "minisign", "openssl"),
     "key-files": ("-----begin", "ssh-rsa aaaa", "ecdsa-sha2-nistp", "ssh-ed25519 aaaa"),
     "crypto-libs": ("crypto", "jwt", "jose", "jwk", "pgp", "gpg", "ssl", "tls", "rsa", "ecdsa",
                     "x509", "jsonwebtoken", "node-forge", "ring", "p256", "p384", "k256",
-                    "elliptic", "tweetnacl", "ed25519-dalek"),
+                    "elliptic", "tweetnacl", "ed25519-dalek", "trustkit", "react-native-keychain",
+                    "expo-secure-store"),
+    "tls-pinning": ("trustkit", "sslpinning", "react-native-ssl-pinning", "certificatepinner", "<pin-set"),
     "backup-upload": ("pg_dump", "mysqldump", "mongodump", "azcopy", "aws", "az", "gsutil",
                       "rclone", "restic", "borg", "upload_file", "put_object",
                       "blobserviceclient", "minio", "@azure/storage-blob", "@google-cloud/storage"),
@@ -356,7 +367,7 @@ def classify_path(rel: str) -> str:
     if (any(seg in ("doc", "docs", "rfcs", "examples", "migrations", "website", "manual") for seg in parts[:-1])
             or base.startswith(("changelog", "readme", "license", "contributing"))
             or base.endswith(DOC_EXTS)
-            or base.endswith((".svg", ".d.ts"))):
+            or base.endswith((".svg", ".d.ts", ".schema.json"))):
         return "docs"
     if (base.startswith(("dockerfile", "containerfile", "docker-compose", "caddyfile", "haproxy"))
             or any(seg in (".github", ".gitlab", "helm", "k8s", "kubernetes", "terraform", "deploy", "infra", "nginx", "envoy") for seg in parts[:-1])
@@ -657,6 +668,12 @@ def scan(root, excludes, pqcignore_rules=None, pqcignore_hits=None, long_line_sk
                             else:
                                 continue
                     if cur_rid == "tls-protocols":
+                        if fn.endswith((".yaml", ".yml")):
+                            if not rx.search(line_code):
+                                continue
+                            if (":" not in line_code and "=" not in line_code
+                                    and not re.search(r"TLSv?1[._][012]\b|ssl_protocols|protocols\s+tls1", line_code, re.I)):
+                                continue
                         if TLS_LABEL_MAP_LINE.search(line_code):
                             continue
                         if fn.endswith(".go") and (

@@ -23,10 +23,16 @@ class TestActionYmlSecurity(unittest.TestCase):
             "INPUT_SARIF_FILE",
             "INPUT_BASELINE",
             "INPUT_DIFF",
+            "INPUT_IGNORE_FILE",
             "ACTION_PATH",
         ):
             self.assertIn(f"{env_var}:", text)
             self.assertIn(f'"${env_var}', run_section)
+        self.assertIn('-- "$INPUT_PATH"', run_section)
+        self.assertIn("--ignore-file", run_section)
+        self.assertIn("--sarif-out", run_section)
+        self.assertNotIn('> "$INPUT_SARIF_FILE"', run_section)
+        self.assertIn("command -v python3", run_section)
 
 
 if __name__ == "__main__":

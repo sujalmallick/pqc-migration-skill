@@ -17,28 +17,69 @@ MAX_REPORT_LINES = 45
 MAX_DO_NOW_ITEMS = 5
 
 _UNSAFE_KEYGEN_RX = re.compile(
-    r"(?:openssl\s+rand[^\n]*>\s*\S+\.key\b|ssh-keygen[^\n]*-f\s+\S+)",
+    r"(?:openssl\s+(?:rand[^\n]*>\s*\S+\.key\b|genrsa\b|genpkey\b|ecparam\b|req[^\n]*-newkey\b)|ssh-keygen[^\n]*-f\s+\S+)",
     re.IGNORECASE,
 )
 _IDEMPOTENT_GUARD_RX = re.compile(r"\[\s*(?:!?\s*-[ef]|test\s+!?\s*-[ef])\b|test\s+!?\s*-[ef]\b")
+def _strip_inline_comment(line):
+    """Return the shell code before an unquoted inline comment."""
+    quote = ""
+    escaped = False
+    for idx, char in enumerate(line):
+        if escaped:
+            escaped = False
+        elif char == "\\":
+            escaped = True
+        elif quote:
+            if char == quote:
+                quote = ""
+        elif char in ("'", '"'):
+            quote = char
+        elif char == "#" and (idx == 0 or line[idx - 1].isspace()):
+            return line[:idx]
+    return line
+
+
 _SECRET_LEAK_RXS = (
-    ("bearer token", re.compile(r"\bBearer\s+(?!\[REDACTED\])[A-Za-z0-9._~+/=-]{8,}")),
-    ("passphrase", re.compile(r"(?i)\bpass(?:phrase|out)?\s*[:=]\s*(?!\[REDACTED\])\S+")),
+    ("bearer token", re.compile(r"\bBearer\s+(?!\[REDACTED\](?:[\s\"'`]|$))[A-Za-z0-9._~+/=-]{8,}")),
+    ("passphrase", re.compile(r"(?i)\bpass(?:phrase|out)?\s*[:=]\s*(?!(?:[\"']?\[REDACTED\][\"']?)(?:[\s,;]|$))\S+")),
     (
         "credential assignment",
         re.compile(
-            r"(?i)\b[A-Z0-9_]*(?:SECRET|TOKEN|PASSWORD|PASSWD|API_KEY|PRIVATE_KEY|AUTH_KEY)\b"
-            r"\s*[:=]\s*(?!\[REDACTED\])(?:\"[^\"]+\"|'[^']+'|\S+)"
+            r"(?i)\b[A-Z0-9_]*(?:SECRET|TOKEN|PASSWORD|PASSWD|DB_PASS|API_KEY|PRIVATE_KEY|AUTH_KEY)\b"
+            r"\s*[:=]\s*(?!(?:[\"']?\[REDACTED\][\"']?)(?:[\s,;]|$))(?:\"[^\"]+\"|'[^']+'|\S+)"
         ),
     ),
     (
         "private key header",
         re.compile(
-            r"(?:-----BEGIN (?:RSA |EC |DSA |ENCRYPTED |OPENSSH )?PRIVATE KEY-----"
-            r"|-----BEGIN PGP PRIVATE KEY BLOCK-----)(?!\s*\[content hidden\])"
+            r"(?:-----BEGIN (?:RSA |EC |DSA |ED25519 |ENCRYPTED |OPENSSH )?PRIVATE KEY-----"
+            r"|-----BEGIN PGP PRIVATE KEY BLOCK-----)(?!\s*(?:\[content hidden\]|\[REDACTED\]))"
         ),
     ),
 )
+
+
+_QUANTUM_SAFE_RX = re.compile(r"\bquantum-safe\b")
+_NEGATED_QS_PREFIX_RX = re.compile(
+    r"(?:\bnot|\bnever|\bisn['\u2019]t|\baren['\u2019]t|\bcannot\s+be\s+(?:called|considered|claimed)|\bcan['\u2019]t\s+be\s+(?:called|considered|claimed))\s+[\"'`]*$"
+)
+
+
+def _find_banned_phrases(text):
+    """Return list of banned-phrase error strings, allowing negated 'quantum-safe'."""
+    low = text.lower()
+    errors = []
+    for phrase in BANNED_PHRASES:
+        if phrase == "quantum-safe":
+            for m in _QUANTUM_SAFE_RX.finditer(low):
+                prefix = low[max(0, m.start() - 40):m.start()]
+                if not _NEGATED_QS_PREFIX_RX.search(prefix):
+                    errors.append(f"banned phrase found: {phrase!r}")
+                    break
+        elif phrase in low:
+            errors.append(f"banned phrase found: {phrase!r}")
+    return errors
 
 
 def _has_action_plan_table(text):
@@ -59,14 +100,14 @@ def _has_action_plan_table(text):
 def validate_full_report(text):
     """Return a list of error strings for a full pqc-report-full.md report."""
     errors = []
-    low = text.lower()
-    for phrase in BANNED_PHRASES:
-        if phrase in low:
-            errors.append(f"banned phrase found: {phrase!r}")
+    errors.extend(_find_banned_phrases(text))
 
     for lineno, line in enumerate(text.splitlines(), 1):
-        if _UNSAFE_KEYGEN_RX.search(line) and not _IDEMPOTENT_GUARD_RX.search(line):
-            errors.append(f"line {lineno}: unsafe non-idempotent key-gen command (guard with '[ -e <key> ] || ...')")
+        code = _strip_inline_comment(line)
+        for match in _UNSAFE_KEYGEN_RX.finditer(code):
+            if not _IDEMPOTENT_GUARD_RX.search(code[: match.start()]):
+                errors.append(f"line {lineno}: unsafe non-idempotent key-gen command (guard with '[ -e <key> ] || ...')")
+                break
         for label, rx in _SECRET_LEAK_RXS:
             if rx.search(line):
                 errors.append(f"line {lineno}: possible unredacted secret ({label})")
@@ -84,10 +125,17 @@ def validate_report(text):
     if len(lines) > MAX_REPORT_LINES:
         errors.append(f"report has {len(lines)} lines (max {MAX_REPORT_LINES})")
 
-    low = text.lower()
-    for phrase in BANNED_PHRASES:
-        if phrase in low:
-            errors.append(f"banned phrase found: {phrase!r}")
+    errors.extend(_find_banned_phrases(text))
+
+    for lineno, line in enumerate(lines, 1):
+        code = _strip_inline_comment(line)
+        for match in _UNSAFE_KEYGEN_RX.finditer(code):
+            if not _IDEMPOTENT_GUARD_RX.search(code[: match.start()]):
+                errors.append(f"line {lineno}: unsafe non-idempotent key-gen command (guard with '[ -e <key> ] || ...')")
+                break
+        for label, rx in _SECRET_LEAK_RXS:
+            if rx.search(line):
+                errors.append(f"line {lineno}: possible unredacted secret ({label})")
 
     if not re.search(r"\d+\s+findings\s+in\s+`?pqc-report-full\.md`?", text):
         errors.append("missing '<N> findings in pqc-report-full.md' reference")

@@ -40,6 +40,91 @@ class TestCheckReport(unittest.TestCase):
         self.assertIn("credential assignment", joined)
         self.assertIn("missing action-plan table", joined)
 
+    def test_inline_comment_guard_does_not_hide_unsafe_keygen(self):
+        cases = (
+            "openssl rand -base64 32 > /etc/app/backup.key # [ -e other ] check elsewhere",
+            "openssl rand -base64 32 > /etc/app/backup.key # test -e /etc/app/backup.key",
+            "openssl rand -base64 32 > /etc/app/backup.key [ -e /etc/app/backup.key ]",
+        )
+        for line in cases:
+            with self.subTest(line=line):
+                joined = "\n".join(check_report.validate_full_report(line))
+                self.assertIn("unsafe non-idempotent key-gen", joined)
+
+    def test_guard_before_keygen_on_same_line_still_passes(self):
+        cases = (
+            "[ -e /etc/app/backup.key ] || openssl rand -base64 32 > /etc/app/backup.key",
+            "test -e /etc/app/backup.key || ssh-keygen -t rsa -f /etc/app/backup.key",
+            "echo \"# not a comment\"; [ -e /etc/app/backup.key ] || openssl rand -base64 32 > /etc/app/backup.key",
+        )
+        for line in cases:
+            with self.subTest(line=line):
+                joined = "\n".join(check_report.validate_full_report(line))
+                self.assertNotIn("unsafe non-idempotent key-gen", joined)
+
+
+    def test_redacted_private_key_header_allowed_but_unredacted_rejected(self):
+        allowed = (
+            '"-----BEGIN PRIVATE KEY----- [REDACTED] -----END PRIVATE KEY-----"',
+            '"-----BEGIN RSA PRIVATE KEY----- [content hidden] -----END RSA PRIVATE KEY-----"',
+        )
+        for line in allowed:
+            with self.subTest(line=line):
+                joined = "\n".join(check_report.validate_full_report(line))
+                self.assertNotIn("private key header", joined)
+
+        unredacted = (
+            '"-----BEGIN PRIVATE KEY----- MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcw"',
+            '"-----BEGIN OPENSSH PRIVATE KEY----- b3BlbnNzaC1rZXktdjE="',
+        )
+        for line in unredacted:
+            with self.subTest(line=line):
+                joined = "\n".join(check_report.validate_full_report(line))
+                self.assertIn("private key header", joined)
+
+    def test_negated_quantum_safe_allowed_but_affirmative_rejected(self):
+        allowed = (
+            'Classical certificates remain vulnerable, so this repository is not "quantum-safe" as a whole.',
+            "This app is not quantum-safe today.",
+            "RSA cannot be called quantum-safe.",
+            "These keys isn't quantum-safe.",
+        )
+        for line in allowed:
+            with self.subTest(line=line):
+                joined = "\n".join(check_report.validate_full_report(line))
+                self.assertNotIn("banned phrase", joined)
+
+        rejected = (
+            "This repository is quantum-safe.",
+            'Our TLS is not "quantum-safe" yet, though our API is quantum-safe.',
+            "AES-256 is quantum-proof.",
+        )
+        for line in rejected:
+            with self.subTest(line=line):
+                joined = "\n".join(check_report.validate_full_report(line))
+                self.assertIn("banned phrase", joined)
+
+    def test_secret_and_keygen_security_checks(self):
+        chat_with_secret = (
+            "VERDICT: x\nDO NOW\n- a\nPLAN LATER\n- b\nKEEP FLEXIBLE\n- c\n"
+            "SKIPPED: 0\nVERIFY\n- TOKEN=supersecretvalue123\nNOT CHECKED: none\n"
+            "1 findings in pqc-report-full.md\n"
+        )
+        self.assertIn("credential assignment", "\n".join(check_report.validate_report(chat_with_secret)))
+        for bad in (
+            "openssl genrsa -out server.key 2048",
+            "TOKEN=[REDACTED]supersecret",
+            "Bearer [REDACTED]eyJhbGciOiJSUzI1NiJ9",
+            "DB_PASS=s3cr3tvalue",
+            "-----BEGIN ED25519 PRIVATE KEY----- abc",
+        ):
+            with self.subTest(bad=bad):
+                self.assertTrue(check_report.validate_full_report(bad), f"expected failure for {bad!r}")
+        for ok in ('TOKEN="[REDACTED]"', "TOKEN='[REDACTED]'"):
+            with self.subTest(ok=ok):
+                joined = "\n".join(check_report.validate_full_report(ok))
+                self.assertNotIn("credential assignment", joined)
+
 
 if __name__ == "__main__":
     unittest.main()

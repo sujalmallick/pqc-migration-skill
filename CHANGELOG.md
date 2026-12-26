@@ -2,7 +2,18 @@
 
 ## Unreleased
 - **JSON output consistency (`scan_repo.py`)**:
-  - `--json` stdout now includes top-level `skill_version`, matching `--json-out` byte-for-byte for the same scan (`#300`). `schema_version` stays `1` (additive field); `tests/golden/report.json` regenerated.
+  - `--json` stdout now includes top-level `skill_version`, matching the `--json-out` payload for the same scan (`#300`). `schema_version` stays `1` (additive field); `tests/golden/report.json` regenerated.
+
+## v1.0.0 (2026-12-26)
+- **Chat recall & release readiness (`SKILL.md`, `scan_repo.py`)**:
+  - Require `V1-chat` summaries to preserve every distinct confirmed category from `pqc-report-full.md` (grouping related files on one line instead of dropping categories), and explicitly call out signing/cosigning keys (`cosign`, `witness`) in Helm values and CI workflows.
+  - Extend `codesign` to detect `witness run ... --signer-*` invocations (with positive and negative fixtures).
+- **Mobile & React Native support**:
+  - Add `Podfile` and `Package.swift` to `MANIFESTS` (`#321`), `references/lang/mobile.md` (`#323`, trimmed `-43%` in `#328`), iOS/RN crypto rules + `tls-pinning` (`#325`), and Android `OkHttp` / `network_security_config.xml` rules (`#327`).
+- **CI, performance & version alignment**:
+  - Preserve brand-new rule fixture dirs in `pr-guards` and report real unittest failure headers in `tools/check.py` (`#326`).
+  - Trim `SKILL.md` overhead (`#324`) and fix `check_report.py` negated/redacted handling (`#322`).
+  - Bump `SKILL_VERSION` / `cbom.py` / `graph.py` / `SKILL.md` to `1.0.0` (note: Stage 4 fresh-repo blind benchmark re-run is pending and noted honestly in `RELEASE_NOTES.md`).
 
 ## v0.1.0-beta.6 (2026-12-24)
 - **Performance & precision (`scan_repo.py`)**:

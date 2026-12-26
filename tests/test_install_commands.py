@@ -200,5 +200,37 @@ class TestInstallCommands(unittest.TestCase):
             self.assertIn("SKIP ", res.stdout)
 
 
+    def test_dangling_symlink_dest_and_junction_blocked(self):
+        with tempfile.TemporaryDirectory() as d:
+            missing_target = os.path.join(d, "missing_target")
+            dangling = os.path.join(d, "dangling_dest")
+            try:
+                os.symlink(missing_target, dangling, target_is_directory=True)
+            except (OSError, NotImplementedError):
+                dangling = None
+            if dangling is not None:
+                r = subprocess.run(
+                    [sys.executable, INSTALL_SCRIPT, "--agent", "claude", "--dest", dangling],
+                    capture_output=True, text=True, timeout=30,
+                )
+                self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+                self.assertFalse(os.path.exists(missing_target))
+
+            if os.name == "nt":
+                proj = os.path.join(d, "proj_junc")
+                outside = os.path.join(d, "outside_junc")
+                os.makedirs(os.path.join(proj, ".claude"))
+                os.makedirs(outside)
+                junc = os.path.join(proj, ".claude", "commands")
+                mk = subprocess.run(["cmd", "/c", "mklink", "/J", junc, outside], capture_output=True, text=True)
+                if mk.returncode == 0:
+                    rj = subprocess.run(
+                        [sys.executable, INSTALL_SCRIPT, "--agent", "claude", "--dest", proj],
+                        capture_output=True, text=True, timeout=30,
+                    )
+                    self.assertEqual(rj.returncode, 2, rj.stdout + rj.stderr)
+                    self.assertEqual(os.listdir(outside), [])
+
+
 if __name__ == "__main__":
     unittest.main()

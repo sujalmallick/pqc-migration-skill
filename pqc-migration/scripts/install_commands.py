@@ -69,18 +69,24 @@ AGENT_SPECS = {
 }
 
 
+def _is_reparse_point(path):
+    """Return True if path is a symlink or Windows NTFS junction."""
+    isjunction = getattr(os.path, "isjunction", None)
+    return os.path.islink(path) or bool(isjunction and isjunction(path))
+
+
 def _ensure_within(path, root_real):
-    """Raise ValueError if path or any symlink ancestor escapes root_real."""
+    """Raise ValueError if path or any symlink/junction ancestor escapes root_real."""
     cur = os.path.abspath(path)
     while True:
-        if os.path.islink(cur):
+        if _is_reparse_point(cur):
             resolved = os.path.realpath(cur)
             try:
                 in_root = os.path.commonpath([root_real, resolved]) == root_real
             except ValueError:
                 in_root = False
             if not in_root:
-                raise ValueError(f"refusing symlink pointing outside target directory: {cur}")
+                raise ValueError(f"refusing symlink or junction pointing outside target directory: {cur}")
         if os.path.abspath(cur) == root_real or os.path.realpath(cur) == root_real or os.path.dirname(cur) == cur:
             break
         cur = os.path.dirname(cur)
@@ -102,9 +108,9 @@ def copy_file(src_file, dst_file, dry_run, force, target_real=None):
     if target_real is not None:
         _ensure_within(dst_file, target_real)
     _ensure_no_file_blockers(dst_file)
-    if os.path.isdir(dst_file) and not os.path.islink(dst_file):
+    if os.path.isdir(dst_file) and not _is_reparse_point(dst_file):
         raise ValueError(f"{dst_file} is a directory")
-    is_link = os.path.islink(dst_file)
+    is_link = _is_reparse_point(dst_file)
     exists = os.path.exists(dst_file) or is_link
     if exists and not force:
         print(f"SKIP {dst_file} (exists; use --force to overwrite)")
@@ -152,6 +158,8 @@ def install_for_agent(agent, dest_root, use_global, dry_run, force):
                         if fn.endswith(".pyc"):
                             continue
                         sf = os.path.join(dirpath, fn)
+                        if _is_reparse_point(sf):
+                            raise ValueError(f"refusing symlink source file: {sf}")
                         dst = os.path.join(target_dir, folder, fn) if rel_sub == "." else os.path.join(target_dir, folder, rel_sub, fn)
                         copy_file(sf, dst, dry_run, force, target_real)
             return 0
@@ -162,6 +170,8 @@ def install_for_agent(agent, dest_root, use_global, dry_run, force):
             return 2
         for fn in sorted(os.listdir(src_dir)):
             sf = os.path.join(src_dir, fn)
+            if _is_reparse_point(sf):
+                raise ValueError(f"refusing symlink source file: {sf}")
             if os.path.isfile(sf):
                 copy_file(sf, os.path.join(target_dir, fn), dry_run, force, target_real)
         return 0
@@ -188,6 +198,9 @@ def main():
     args = ap.parse_args()
     if not args.use_global and not args.dest.strip():
         print("error: --dest must not be empty", file=sys.stderr)
+        return 2
+    if not args.use_global and _is_reparse_point(args.dest) and not os.path.isdir(args.dest):
+        print(f"error: {args.dest} is a dangling symlink or invalid destination", file=sys.stderr)
         return 2
     if not args.use_global and os.path.exists(args.dest) and not os.path.isdir(args.dest):
         print(f"error: {args.dest} is not a directory", file=sys.stderr)
