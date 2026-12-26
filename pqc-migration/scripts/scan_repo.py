@@ -42,7 +42,7 @@ SEV_ORDER = {"HIGH": 0, "MEDIUM": 1, "LOW": 2, "INFO": 3}
 
 MANIFESTS = ["package.json", "requirements*.txt", "requirements*.in", "pyproject.toml", "Pipfile",
              "setup.py", "setup.cfg",
-             "go.mod", "pom.xml", "build.gradle*", "Cargo.toml", "Gemfile",
+             "go.mod", "pom.xml", "build.gradle*", "libs.versions.toml", "Cargo.toml", "Gemfile",
              "composer.json", "*.csproj", "Directory.Packages.props", "packages.config",
              "Podfile", "Package.swift"]
 DOCKER_FILES = ["Dockerfile*", "*.dockerfile", "Containerfile*", "docker-compose*.yml", "docker-compose*.yaml"]
@@ -126,7 +126,7 @@ RULES = [
 
     # ---- Mobile certificate pinning (2027 P-256 CA distrust review) ----
     ("tls-pinning", "key-exchange", "INFO",
-     r"(?:\b(?:TrustKit|sslPinning|CertificatePinner)\b|react-native-ssl-pinning|<pin-set\b)",
+     r"(?:\b(?:TrustKit|sslPinning|CertificatePinner)\b|react-native-ssl-pinning|<pin-set\b|<trust-anchors\b|\burlSession\s*\([^)]*didReceive\s+challenge\b)",
      "Certificate/public-key pinning config. Review before Feb/Mar 2027 P-256 CA distrust so CA rotation does not break mobile clients.", None),
 
     # ---- Outbound backups / uploads (lead for manual review) ----
@@ -209,7 +209,8 @@ _RULE_KEYWORDS = {
                     "x509", "jsonwebtoken", "node-forge", "ring", "p256", "p384", "k256",
                     "elliptic", "tweetnacl", "ed25519-dalek", "trustkit", "react-native-keychain",
                     "expo-secure-store"),
-    "tls-pinning": ("trustkit", "sslpinning", "react-native-ssl-pinning", "certificatepinner", "<pin-set"),
+    "tls-pinning": ("trustkit", "sslpinning", "react-native-ssl-pinning", "certificatepinner", "<pin-set",
+                    "<trust-anchors", "didreceive"),
     "backup-upload": ("pg_dump", "mysqldump", "mongodump", "azcopy", "aws", "az", "gsutil",
                       "rclone", "restic", "borg", "upload_file", "put_object",
                       "blobserviceclient", "minio", "@azure/storage-blob", "@google-cloud/storage"),

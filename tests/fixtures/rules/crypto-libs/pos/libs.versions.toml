@@ -1,0 +1,2 @@
+[libraries]
+cryptography-core = { module = "dev.whyoleg.cryptography:cryptography-core", version = "0.4.0" }

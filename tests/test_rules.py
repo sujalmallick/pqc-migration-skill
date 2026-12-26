@@ -391,6 +391,19 @@ class TestRules(unittest.TestCase):
             proto_neg,
         )
 
+    def test_kmp_manifests_and_mobile_pinning_delegates(self):
+        lib_pos, _ = scan_repo.scan(os.path.join(FIXTURES_DIR, "crypto-libs", "pos"), [])
+        lib_files = {f["file"] for f in lib_pos if f["rule"] == "crypto-libs"}
+        self.assertIn("libs.versions.toml", lib_files)
+
+        pin_pos, _ = scan_repo.scan(os.path.join(FIXTURES_DIR, "tls-pinning", "pos"), [])
+        pin_files = {f["file"] for f in pin_pos if f["rule"] == "tls-pinning"}
+        self.assertIn("trust_anchors.xml", pin_files)
+        self.assertIn("PinDelegate.swift", pin_files)
+
+        pin_neg, _ = scan_repo.scan(os.path.join(FIXTURES_DIR, "tls-pinning", "neg"), [])
+        self.assertNotIn("tls-pinning", [f["rule"] for f in pin_neg])
+
 
 if __name__ == "__main__":
     unittest.main()
