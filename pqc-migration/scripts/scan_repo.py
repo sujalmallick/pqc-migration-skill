@@ -43,7 +43,8 @@ SEV_ORDER = {"HIGH": 0, "MEDIUM": 1, "LOW": 2, "INFO": 3}
 MANIFESTS = ["package.json", "requirements*.txt", "pyproject.toml", "Pipfile",
              "setup.py", "setup.cfg",
              "go.mod", "pom.xml", "build.gradle*", "Cargo.toml", "Gemfile",
-             "composer.json", "*.csproj", "Directory.Packages.props"]
+             "composer.json", "*.csproj", "Directory.Packages.props",
+             "Podfile", "Package.swift"]
 DOCKER_FILES = ["Dockerfile*", "*.dockerfile", "Containerfile*", "docker-compose*.yml", "docker-compose*.yaml"]
 
 # (id, category, severity, regex, note, optional filename globs)

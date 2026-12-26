@@ -116,6 +116,8 @@ class TestRules(unittest.TestCase):
         by_file = {f["file"]: f for f in pos_findings if f["rule"] == "crypto-libs"}
         self.assertEqual(by_file["Cargo.toml"]["lines"], [2, 3, 4, 5, 6, 7])
         self.assertEqual(by_file["package.json"]["lines"], [3, 4, 5, 6])
+        self.assertEqual(by_file["Podfile"]["lines"], [4, 5])
+        self.assertEqual(by_file["Package.swift"]["lines"], [7])
 
         crypto_rx = next(rx for rid, _, _, rx, _, _ in scan_repo.COMPILED if rid == "crypto-libs")
         for line in ('ring = "0.17"', 'p256 = "0.13"', 'p384 = "0.13"', 'ed25519-dalek = "2.1"',
