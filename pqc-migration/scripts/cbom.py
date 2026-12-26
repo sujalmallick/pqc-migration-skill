@@ -6,12 +6,14 @@ import re
 
 from scan_paths import SKIP_DIRS
 
+MAX_BYTES = 1_000_000
+
 CRYPTO_PKG_RX = re.compile(
     r"(?i)(?:^|[/._-])(?:crypto|cryptography|pycryptodome|jsonwebtoken|node-forge|"
     r"jose|joserfc|python-jose|jwk|jwt|pyjwt|dkim|dkimpy|pgp|gpg|ssl|tls|rustls|"
     r"openssl|pyopenssl|certifi|ring|p256|p384|k256|ed25519|elliptic|tweetnacl|"
     r"pynacl|nacl|paramiko|authlib|rsa|ecdsa|x509|circl|liboqs|oqs|pqcrypto|ml-?kem|ml-?dsa|"
-    r"aws-lc|graviola|rcgen)"
+    r"aws-lc|graviola|rcgen)(?:$|[/._-])"
 )
 
 CLASSICAL_ONLY_PKGS = {
@@ -23,9 +25,11 @@ PQC_READY_PKGS = {
     "circl", "cloudflare/circl", "liboqs", "oqs", "pqcrypto",
     "ml-kem", "ml-dsa", "rustls-post-quantum",
 }
-_PQC_READY_RX = re.compile(
-    r"(?i)(?:^|[/._-])(?:" + "|".join(re.escape(p) for p in sorted(PQC_READY_PKGS)) + r")(?:$|[/._-])"
-)
+_PQC_READY_LIBS = {
+    "liboqs", "oqs", "pqcrypto", "ml-kem", "ml-dsa", "rustls-post-quantum",
+}
+_PQC_MIN_VERSION = (1, 4, 0, 1)
+_CRYPTOGRAPHY_MIN_VERSION = (51, 0, 0, 1)
 _PQC_SIG_RX = re.compile(r"(?i)(?:ML-DSA(?:-\d+)?|MLDSA(?:-\d+)?|Dilithium|SLH-?DSA|SPHINCS|ssh-mldsa)")
 _PQC_KEM_RX = re.compile(r"(?i)(?:ML-?KEM|MLKEM|Kyber|X25519MLKEM768|SecP\d+r1MLKEM\d+|\bHQC\b)")
 
@@ -65,26 +69,52 @@ LOCKFILE_ECOSYSTEMS = {
 
 _TOML_NAME_RX = re.compile(r'^\s*name\s*=\s*"([^"]+)"')
 _TOML_VER_RX = re.compile(r'^\s*version\s*=\s*"([^"]+)"')
-_YARN_VER_RX = re.compile(r'^\s+version:?\s+"?([^"\s]+)"?\s*$')
+_YARN_VER_RX = re.compile(r"""^\s+version:?\s+['"]?([^'"\s]+)['"]?\s*$""")
 _PNPM_PKG_RX = re.compile(r"""^\s{2,4}['"]?/?((?:@[^/@]+/)?[^/@('":\s]+)@([^('":\s]+)""")
 _GEMFILE_SPEC_RX = re.compile(r"^\s{4}([A-Za-z0-9_.-]+)\s+\(([0-9A-Za-z.+_-]+)\)\s*$")
 
 
 def _parse_ver_tuple(ver):
-    nums = re.findall(r"\d+", ver.lstrip("vV"))
-    return tuple(int(x) for x in nums[:3]) if nums else ()
+    """Parse a version into a comparable (major, minor, patch, is_release) tuple."""
+    s = str(ver).strip().lstrip("vV=~<>! ")
+    m = re.match(r"(\d+(?:\.\d+)*)(.*)$", s)
+    if m:
+        nums = [int(x) for x in m.group(1).split(".")][:3]
+        suffix = m.group(2)
+    else:
+        nums = [int(x) for x in re.findall(r"\d+", s)][:3]
+        suffix = ""
+    while len(nums) < 3:
+        nums.append(0)
+    if "+" in suffix:
+        suffix = suffix.split("+", 1)[0]
+    is_release = 1 if not suffix else 0
+    return tuple(nums) + (is_release,)
 
 
-def classify_pqc_status(name, version):
+def _is_pqc_ready(name, version, ecosystem=None):
+    full = name.lower().strip()
+    leaf = full.rsplit("/", 1)[-1]
+    eco = ecosystem.lower() if isinstance(ecosystem, str) else None
+    if leaf == "cryptography":
+        if eco in (None, "pypi") and _parse_ver_tuple(version) >= _CRYPTOGRAPHY_MIN_VERSION:
+            return True
+        return False
+    if leaf == "circl":
+        if eco in (None, "golang") and _parse_ver_tuple(version) >= _PQC_MIN_VERSION:
+            return True
+        return False
+    if leaf in _PQC_READY_LIBS:
+        if leaf == "rustls-post-quantum" and eco not in (None, "cargo"):
+            return False
+        return True
+    return False
+
+
+def classify_pqc_status(name, version, ecosystem=None):
     """Classify a crypto dependency as pqc_ready, classical_only, or check_version."""
     low = name.lower().rsplit("/", 1)[-1]
-    full_low = name.lower()
-    if _PQC_READY_RX.search(full_low):
-        return "pqc_ready"
-    vt = _parse_ver_tuple(version)
-    if low == "cryptography" and vt >= (44, 0):
-        return "pqc_ready"
-    if "openssl" in low and vt >= (3, 5):
+    if _is_pqc_ready(name, version, ecosystem):
         return "pqc_ready"
     if low in CLASSICAL_ONLY_PKGS:
         return "classical_only"
@@ -92,16 +122,19 @@ def classify_pqc_status(name, version):
 
 
 def _is_crypto_pkg(name):
-    return bool(CRYPTO_PKG_RX.search(name))
+    return isinstance(name, str) and bool(CRYPTO_PKG_RX.search(name))
 
 
 def _make_purl(ecosystem, name, version):
     clean_ver = version.lstrip("v") if ecosystem == "golang" else version
-    return f"pkg:{ecosystem}/{name}@{clean_ver}" if clean_ver else f"pkg:{ecosystem}/{name}"
+    clean_name = name.replace("@", "%40") if ecosystem == "npm" else name
+    return f"pkg:{ecosystem}/{clean_name}@{clean_ver}" if clean_ver else f"pkg:{ecosystem}/{clean_name}"
 
 
 def _parse_package_lock(raw):
     data = json.loads(raw)
+    if not isinstance(data, dict):
+        return []
     out = []
     packages = data.get("packages")
     if isinstance(packages, dict):
@@ -109,13 +142,18 @@ def _parse_package_lock(raw):
             if not pkg_path or not isinstance(meta, dict):
                 continue
             name = meta.get("name") or pkg_path.split("node_modules/")[-1]
-            ver = str(meta.get("version", ""))
-            if name and ver and _is_crypto_pkg(name):
+            raw_ver = meta.get("version")
+            ver = "" if raw_ver is None else str(raw_ver)
+            if isinstance(name, str) and name and ver and _is_crypto_pkg(name):
                 out.append((name, ver))
     if not out and isinstance(data.get("dependencies"), dict):
         for name, meta in data["dependencies"].items():
-            if isinstance(meta, dict) and meta.get("version") and _is_crypto_pkg(name):
-                out.append((name, str(meta["version"])))
+            if not isinstance(meta, dict):
+                continue
+            raw_ver = meta.get("version")
+            ver = "" if raw_ver is None else str(raw_ver)
+            if isinstance(name, str) and name and ver and _is_crypto_pkg(name):
+                out.append((name, ver))
     return out
 
 
@@ -167,14 +205,21 @@ def _parse_go_sum(raw):
 
 def _parse_composer_lock(raw):
     data = json.loads(raw)
+    if not isinstance(data, dict):
+        return []
     out = []
     for section in ("packages", "packages-dev"):
-        for pkg in data.get(section) or []:
-            if isinstance(pkg, dict):
-                name = pkg.get("name", "")
-                ver = str(pkg.get("version", ""))
-                if name and ver and _is_crypto_pkg(name):
-                    out.append((name, ver))
+        pkgs = data.get(section)
+        if not isinstance(pkgs, list):
+            continue
+        for pkg in pkgs:
+            if not isinstance(pkg, dict):
+                continue
+            name = pkg.get("name", "")
+            raw_ver = pkg.get("version")
+            ver = "" if raw_ver is None else str(raw_ver)
+            if isinstance(name, str) and name and ver and _is_crypto_pkg(name):
+                out.append((name, ver))
     return out
 
 
@@ -189,21 +234,22 @@ def _parse_yarn_lock(raw):
             if header.startswith("__metadata"):
                 cur_name = None
                 continue
-            first = header.split(",", 1)[0].strip().strip('"').strip("'")
+            first = header.split(",", 1)[0].strip().strip("\"'")
             if "@npm:" in first:
-                cur_name = first.split("@npm:", 1)[0]
+                cur_name = first.split("@npm:", 1)[0].strip("\"'")
             elif first.startswith("@"):
                 idx = first.find("@", 1)
-                cur_name = first[:idx] if idx > 1 else None
+                cur_name = first[:idx].strip("\"'") if idx > 1 else None
             elif "@" in first:
-                cur_name = first.split("@", 1)[0]
+                cur_name = first.split("@", 1)[0].strip("\"'")
             else:
                 cur_name = None
         elif cur_name:
             m = _YARN_VER_RX.match(line)
             if m:
+                ver = m.group(1).strip("\"'")
                 if _is_crypto_pkg(cur_name):
-                    out.append((cur_name, m.group(1)))
+                    out.append((cur_name, ver))
                 cur_name = None
     return out
 
@@ -230,6 +276,8 @@ def _parse_pnpm_lock(raw):
 
 def _parse_pipfile_lock(raw):
     data = json.loads(raw)
+    if not isinstance(data, dict):
+        return []
     out = []
     for section in ("default", "develop"):
         pkgs = data.get(section)
@@ -238,8 +286,9 @@ def _parse_pipfile_lock(raw):
         for name, meta in pkgs.items():
             if not isinstance(meta, dict):
                 continue
-            ver = str(meta.get("version", "")).lstrip("=~<>! ")
-            if name and ver and _is_crypto_pkg(name):
+            raw_ver = meta.get("version")
+            ver = "" if raw_ver is None else str(raw_ver).lstrip("=~<>! ")
+            if isinstance(name, str) and name and ver and _is_crypto_pkg(name):
                 out.append((name, ver))
     return out
 
@@ -281,6 +330,8 @@ def extract_lockfile_deps(repo_root, skip_dirs):
                 real_full = os.path.realpath(full)
                 if os.path.commonpath([real_root, real_full]) != real_root:
                     continue
+                if os.path.getsize(real_full) > MAX_BYTES:
+                    continue
                 with open(real_full, "r", encoding="utf-8-sig", errors="replace") as fh:
                     raw = fh.read()
             except (OSError, ValueError):
@@ -313,7 +364,7 @@ def extract_lockfile_deps(repo_root, skip_dirs):
                         "name": name,
                         "version": ver,
                         "purl": _make_purl(eco, name, ver),
-                        "pqc_status": classify_pqc_status(name, ver),
+                        "pqc_status": classify_pqc_status(name, ver, eco),
                         "lockfile": rel,
                     }
     return [records[k] for k in sorted(records)]

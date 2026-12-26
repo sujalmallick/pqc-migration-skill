@@ -4,6 +4,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCRIPTS_DIR = os.path.join(ROOT, "pqc-migration", "scripts")
@@ -41,7 +42,7 @@ class TestCBOM(unittest.TestCase):
                 )
             with open(os.path.join(d, "uv.lock"), "w", encoding="utf-8") as fh:
                 fh.write(
-                    '[[package]]\nname = "cryptography"\nversion = "44.0.1"\n'
+                    '[[package]]\nname = "cryptography"\nversion = "51.0.1"\n'
                     '[[package]]\nname = "pyjwt"\nversion = "2.15.1"\n'
                     '[[package]]\nname = "dkimpy"\nversion = "1.1.8"\n'
                     '[[package]]\nname = "certifi"\nversion = "2026.10.19"\n'
@@ -159,7 +160,7 @@ class TestCBOM(unittest.TestCase):
                 )
             with open(os.path.join(d, "Pipfile.lock"), "w", encoding="utf-8") as fh:
                 json.dump({
-                    "default": {"cryptography": {"version": "==44.0.2"}, "flask": {"version": "==3.0.0"}},
+                    "default": {"cryptography": {"version": "==51.0.2"}, "flask": {"version": "==3.0.0"}},
                     "develop": {"pyjwt": {"version": "==2.10.1"}},
                 }, fh)
             with open(os.path.join(d, "Gemfile.lock"), "w", encoding="utf-8") as fh:
@@ -182,8 +183,69 @@ class TestCBOM(unittest.TestCase):
             self.assertEqual(by_name["node-forge"]["pqc_status"], "classical_only")
             self.assertEqual(by_name["cryptography"]["pqc_status"], "pqc_ready")
             self.assertEqual(by_name["pyjwt"]["version"], "2.10.1")
-            self.assertEqual(by_name["openssl"]["pqc_status"], "pqc_ready")
+            self.assertEqual(by_name["openssl"]["pqc_status"], "check_version")
             self.assertEqual(by_name["openssl"]["purl"], "pkg:gem/openssl@3.5.0")
+
+    def test_pqc_status_rejects_prerelease_wrong_packages_and_old_circl(self):
+        self.assertEqual(cbom.classify_pqc_status("cryptography", "44.0.0"), "check_version")
+        self.assertEqual(cbom.classify_pqc_status("cryptography", "44.0.0a1"), "check_version")
+        self.assertEqual(cbom.classify_pqc_status("cryptography", "51.0.0a1"), "check_version")
+        self.assertEqual(cbom.classify_pqc_status("cryptography", "51.0.0"), "pqc_ready")
+        self.assertEqual(cbom.classify_pqc_status("pyopenssl", "25.0.0"), "check_version")
+        self.assertEqual(cbom.classify_pqc_status("openssl", "3.5.0", "gem"), "check_version")
+        self.assertEqual(cbom.classify_pqc_status("cloudflare/circl", "1.0.0"), "check_version")
+        self.assertEqual(cbom.classify_pqc_status("my-circl-demo", "0.0.1"), "check_version")
+        self.assertEqual(cbom.classify_pqc_status("github.com/cloudflare/circl", "v1.5.0", "golang"), "pqc_ready")
+        self.assertLess(cbom._parse_ver_tuple("1.2.3-rc1"), cbom._parse_ver_tuple("1.2.3"))
+        self.assertEqual(cbom._parse_ver_tuple("1.2.3+build"), cbom._parse_ver_tuple("1.2.3"))
+
+    def test_malformed_and_oversized_lockfiles_are_ignored(self):
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, "package-lock.json"), "w", encoding="utf-8") as fh:
+                fh.write("[]")
+            with open(os.path.join(d, "composer.lock"), "w", encoding="utf-8") as fh:
+                fh.write('{"packages": 123}')
+            with open(os.path.join(d, "Pipfile.lock"), "w", encoding="utf-8") as fh:
+                fh.write("[]")
+            self.assertEqual(cbom.extract_lockfile_deps(d, {".git"}), [])
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, "package-lock.json"), "w", encoding="utf-8") as fh:
+                json.dump({
+                    "packages": {
+                        "node_modules/jsonwebtoken": {"version": "9.0.2"},
+                    },
+                }, fh)
+            with mock.patch.object(cbom, "MAX_BYTES", 16):
+                self.assertEqual(cbom.extract_lockfile_deps(d, {".git"}), [])
+            self.assertEqual(len(cbom.extract_lockfile_deps(d, {".git"})), 1)
+
+    def test_crypto_pkg_boundaries_scoped_purl_yarn_berry_and_go_sum_ordering(self):
+        for name in ("pgpool", "ringbuffer", "p2560", "oqsomething"):
+            self.assertFalse(cbom._is_crypto_pkg(name), name)
+        for name in ("openssl", "jsonwebtoken", "github.com/cloudflare/circl", "aws-lc-rs"):
+            self.assertTrue(cbom._is_crypto_pkg(name), name)
+        self.assertEqual(cbom._make_purl("npm", "@panva/jose", "5.0.1"), "pkg:npm/%40panva/jose@5.0.1")
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, "yarn.lock"), "w", encoding="utf-8") as fh:
+                fh.write(
+                    '__metadata:\n'
+                    '  version: 8\n\n'
+                    '"@panva/jose@npm:^5.0.0":\n'
+                    "  version: '5.0.1'\n\n"
+                    "'jsonwebtoken@npm:^9.0.0':\n"
+                    '  version: "9.0.2"\n'
+                )
+            with open(os.path.join(d, "go.sum"), "w", encoding="utf-8") as fh:
+                fh.write(
+                    "github.com/cloudflare/circl v1.2.3 h1:a=\n"
+                    "github.com/cloudflare/circl v1.2.3-rc1 h1:b=\n"
+                )
+            deps = cbom.extract_lockfile_deps(d, {".git"})
+            by_name = {x["name"]: x for x in deps}
+            self.assertEqual(by_name["@panva/jose"]["version"], "5.0.1")
+            self.assertEqual(by_name["@panva/jose"]["purl"], "pkg:npm/%40panva/jose@5.0.1")
+            self.assertEqual(by_name["jsonwebtoken"]["version"], "9.0.2")
+            self.assertEqual(by_name["github.com/cloudflare/circl"]["version"], "v1.2.3")
 
 
 if __name__ == "__main__":
