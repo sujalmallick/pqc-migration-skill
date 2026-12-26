@@ -1,0 +1,4 @@
+tls:
+  minVersion:  # @schema enum:["VersionTLS10", "VersionTLS11", "VersionTLS12", "VersionTLS13", null]; type:[string, null]
+  description: >-
+    MinVersion defines the minimum TLS version that Traefik will accept.

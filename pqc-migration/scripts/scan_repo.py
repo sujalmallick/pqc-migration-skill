@@ -367,7 +367,7 @@ def classify_path(rel: str) -> str:
     if (any(seg in ("doc", "docs", "rfcs", "examples", "migrations", "website", "manual") for seg in parts[:-1])
             or base.startswith(("changelog", "readme", "license", "contributing"))
             or base.endswith(DOC_EXTS)
-            or base.endswith((".svg", ".d.ts"))):
+            or base.endswith((".svg", ".d.ts", ".schema.json"))):
         return "docs"
     if (base.startswith(("dockerfile", "containerfile", "docker-compose", "caddyfile", "haproxy"))
             or any(seg in (".github", ".gitlab", "helm", "k8s", "kubernetes", "terraform", "deploy", "infra", "nginx", "envoy") for seg in parts[:-1])
@@ -668,6 +668,12 @@ def scan(root, excludes, pqcignore_rules=None, pqcignore_hits=None, long_line_sk
                             else:
                                 continue
                     if cur_rid == "tls-protocols":
+                        if fn.endswith((".yaml", ".yml")):
+                            if not rx.search(line_code):
+                                continue
+                            if (":" not in line_code and "=" not in line_code
+                                    and not re.search(r"TLSv?1[._][012]\b|ssl_protocols|protocols\s+tls1", line_code, re.I)):
+                                continue
                         if TLS_LABEL_MAP_LINE.search(line_code):
                             continue
                         if fn.endswith(".go") and (

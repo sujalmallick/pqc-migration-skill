@@ -349,6 +349,28 @@ class TestRules(unittest.TestCase):
             proto_neg,
         )
 
+    def test_traefik_schema_and_crd_false_positives(self):
+        import tempfile
+        self.assertEqual(scan_repo.classify_path("traefik/values.schema.json"), "docs")
+        with tempfile.TemporaryDirectory() as td:
+            with open(os.path.join(td, "values.schema.json"), "w", encoding="utf-8") as fh:
+                fh.write('{\n  "properties": {\n    "curvePreferences": { "type": "array" }\n  }\n}\n')
+            findings, _ = scan_repo.scan(td, [])
+            schema_hits = [f for f in findings if f["file"] == "values.schema.json"]
+            self.assertTrue(schema_hits)
+            self.assertTrue(all(f["severity"] == "INFO" and f["confidence"] == "low" for f in schema_hits))
+        proto_neg, _ = scan_repo.scan(os.path.join(FIXTURES_DIR, "tls-protocols", "neg"), [])
+        self.assertFalse(
+            any(f["rule"] == "tls-protocols" and f["file"] == "traefik_schema_prose.yaml" for f in proto_neg),
+            proto_neg,
+        )
+        proto_pos, _ = scan_repo.scan(os.path.join(FIXTURES_DIR, "tls-protocols", "pos"), [])
+        self.assertTrue(
+            any(f["rule"] == "tls-protocols" and f["file"] == "traefik_min_tls12.yaml" and f["severity"] == "HIGH"
+                for f in proto_pos),
+            proto_pos,
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
