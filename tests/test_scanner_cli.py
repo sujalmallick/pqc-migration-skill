@@ -507,6 +507,18 @@ class TestScannerCLI(unittest.TestCase):
             self.assertEqual(self._run(d, "--baseline", bad_path).returncode, 2)
             self.assertEqual(self._run(d, "--baseline", os.path.join(d, "missing.json")).returncode, 2)
 
+    def test_out_writers_handle_oserror_cleanly(self):
+        with tempfile.TemporaryDirectory() as d:
+            blocker = os.path.join(d, "blocker")
+            with open(blocker, "w", encoding="utf-8") as fh:
+                fh.write("not a directory\n")
+            blocked_path = os.path.join(blocker, "report.out")
+            for flag in ("--json-out", "--sarif-out", "--cbom-out", "--graph-out"):
+                r = self._run(d, flag, blocked_path)
+                self.assertEqual(r.returncode, 2, f"{flag} failed: {r.stderr}")
+                self.assertIn("error:", r.stderr, flag)
+                self.assertNotIn("Traceback", r.stderr, flag)
+
     def test_diff_mode_and_ref_validation(self):
         with tempfile.TemporaryDirectory() as d:
             for bad_ref in ("--help", "-n", "main;id", "main branch", "HEAD\n"):
