@@ -166,6 +166,34 @@ class TestAstPython(unittest.TestCase):
             findings = json.loads(proc.stdout)["findings"]
             self.assertEqual([f for f in findings if f["rule"] == "tls-protocols"], [])
 
+    def test_alias_override_follows_source_order_and_supports_cryptodome(self):
+        src = (
+            "def f():\n"
+            "    from cryptography.hazmat.primitives.asymmetric import rsa as k\n"
+            "    from cryptography.hazmat.primitives.asymmetric import ec as k\n"
+            "    return k.generate_private_key(k.SECP256R1())\n"
+        )
+        ok, _, hits, _ = ast_python.analyze_python(src)
+        self.assertTrue(ok)
+        self.assertEqual([(rid, ln) for rid, ln, _ in hits], [("ecc-keygen", 4)])
+
+        dom = "from Cryptodome.PublicKey import ECC\nk = ECC.generate(curve='P-256')\n"
+        ok_d, _, hits_d, _ = ast_python.analyze_python(dom)
+        self.assertTrue(ok_d)
+        self.assertIn("ecc-keygen", {rid for rid, _, _ in hits_d})
+
+    def test_semicolon_statement_with_trailing_string_is_not_skipped(self):
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, "semi.py"), "w", encoding="utf-8") as fh:
+                fh.write('alg = "RS256"; "note"\n')
+            proc = subprocess.run(
+                [sys.executable, SCAN_SCRIPT, d, "--json"],
+                capture_output=True, text=True, timeout=30,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            rules = {(f["rule"], f["file"]) for f in json.loads(proc.stdout)["findings"]}
+            self.assertIn(("jwt-sig", "semi.py"), rules)
+
 
 if __name__ == "__main__":
     unittest.main()

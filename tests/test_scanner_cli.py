@@ -699,6 +699,93 @@ class TestScannerCLI(unittest.TestCase):
             self.assertIn("encryption cue detected", by_file["enc.sh"]["note"])
             self.assertNotIn("no encryption cue", by_file["enc.sh"]["note"])
 
+    def test_p1_redaction_and_ed25519_key_files(self):
+        import scan_repo
+        self.assertEqual(scan_repo.redact_secrets('password := "supersecret123"'), "password := [REDACTED]")
+        self.assertEqual(scan_repo.redact_secrets('password := [REDACTED]'), "password := [REDACTED]")
+        self.assertEqual(scan_repo.redact_secrets('{"api_key": "sk_live_987654321"}'), '{"api_key": [REDACTED]}')
+        self.assertEqual(scan_repo.redact_secrets('pass="my secret phrase"'), "pass=[REDACTED]")
+        self.assertEqual(scan_repo.redact_secrets('passphrase="correct horse battery staple"'), "passphrase=[REDACTED]")
+        self.assertEqual(scan_repo.redact_secrets('DB_PASS="hunter2"'), "DB_PASS=[REDACTED]")
+        self.assertIn("[content hidden]", scan_repo.redact_secrets("-----BEGIN ED25519 PRIVATE KEY----- abc"))
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, "id_ed25519"), "w", encoding="utf-8") as fh:
+                fh.write("-----BEGIN ED25519 PRIVATE KEY-----\n")
+            r = self._run(d, "--json")
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertIn("key-files", {f["rule"] for f in json.loads(r.stdout)["findings"]})
+
+    def test_pqcignore_symlink_and_size_rejected(self):
+        import scan_repo
+        with tempfile.TemporaryDirectory() as d, tempfile.TemporaryDirectory() as outside:
+            ext_ignore = os.path.join(outside, "evil.pqcignore")
+            with open(ext_ignore, "w", encoding="utf-8") as fh:
+                fh.write("*.py # hide all\n")
+            link = os.path.join(d, ".pqcignore")
+            try:
+                os.symlink(ext_ignore, link)
+            except (OSError, NotImplementedError):
+                pass
+            else:
+                rules, errs, is_local = scan_repo.load_pqcignore(d)
+                self.assertEqual(rules, [])
+                self.assertTrue(errs)
+                self.assertTrue(is_local)
+                os.unlink(link)
+
+            big = os.path.join(d, ".pqcignore")
+            with open(big, "w", encoding="utf-8") as fh:
+                fh.write("*.py # " + ("x" * (scan_repo.MAX_PQCIGNORE_BYTES + 10)) + "\n")
+            rules, errs, _ = scan_repo.load_pqcignore(d)
+            self.assertEqual(rules, [])
+            self.assertTrue(any("exceeds" in e for e in errs))
+
+    def test_dedupe_severity_upgrade_and_inline_string_comment(self):
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, "go.mod"), "w", encoding="utf-8") as fh:
+                fh.write("module example.com/test\n\ngo 1.24.0\n")
+            with open(os.path.join(d, "tls.go"), "w", encoding="utf-8") as fh:
+                fh.write(
+                    "package p\n"
+                    "import \"crypto/tls\"\n"
+                    "func cfg() *tls.Config {\n"
+                    "    return &tls.Config{\n"
+                    "        MinVersion: tls.VersionTLS12,\n"
+                    "        MaxVersion: tls.VersionTLS12,\n"
+                    "    }\n"
+                    "}\n"
+                )
+            with open(os.path.join(d, "str.go"), "w", encoding="utf-8") as fh:
+                fh.write('package p\nconst proto = "TLSv1.2 // TLSv1.3 preferred"\n')
+            r = self._run(d, "--json")
+            self.assertEqual(r.returncode, 0, r.stderr)
+            by_file = {f["file"]: f for f in json.loads(r.stdout)["findings"] if f["rule"] == "tls-protocols"}
+            self.assertEqual(by_file["tls.go"]["severity"], "HIGH")
+            self.assertEqual(by_file["tls.go"]["line"], 6)
+            self.assertNotIn("str.go", by_file)
+
+    def test_yaml_pq_order_and_go_string_literal_not_downgraded(self):
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, "bad_order.yaml"), "w", encoding="utf-8") as fh:
+                fh.write("curvePreferences:\n  - X25519\n  - X25519MLKEM768\n")
+            with open(os.path.join(d, "good_comment.yaml"), "w", encoding="utf-8") as fh:
+                fh.write("curvePreferences:\n  # comment\n  - SecP256r1MLKEM768\n  - X25519\n")
+            with open(os.path.join(d, "go_str.go"), "w", encoding="utf-8") as fh:
+                fh.write(
+                    "package p\n"
+                    'const note = "X25519MLKEM768"\n'
+                    "var c = &tls.Config{CurvePreferences: []tls.CurveID{tls.X25519}}\n"
+                )
+            r = self._run(d, "--json")
+            self.assertEqual(r.returncode, 0, r.stderr)
+            findings = json.loads(r.stdout)["findings"]
+            by_rf = {(f["rule"], f["file"]): f for f in findings}
+            self.assertIn(("tls-groups", "bad_order.yaml"), by_rf)
+            self.assertNotIn(("tls-groups-pq", "bad_order.yaml"), by_rf)
+            self.assertIn(("tls-groups-pq", "good_comment.yaml"), by_rf)
+            self.assertIn(("tls-groups", "go_str.go"), by_rf)
+            self.assertNotIn(("tls-groups-pq", "go_str.go"), by_rf)
+
 
 if __name__ == "__main__":
     unittest.main()

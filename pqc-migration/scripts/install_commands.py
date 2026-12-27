@@ -137,7 +137,7 @@ def install_for_agent(agent, dest_root, use_global, dry_run, force):
     target_dir = os.path.join(base_real, rel)
     try:
         _ensure_within(target_dir, base_real)
-    except ValueError as exc:
+    except (ValueError, OSError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
     target_real = os.path.realpath(target_dir)
@@ -175,7 +175,7 @@ def install_for_agent(agent, dest_root, use_global, dry_run, force):
             if os.path.isfile(sf):
                 copy_file(sf, os.path.join(target_dir, fn), dry_run, force, target_real)
         return 0
-    except ValueError as exc:
+    except (ValueError, OSError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
 

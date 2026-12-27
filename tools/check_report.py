@@ -20,7 +20,33 @@ _UNSAFE_KEYGEN_RX = re.compile(
     r"(?:openssl\s+(?:rand[^\n]*>\s*\S+\.key\b|genrsa\b|genpkey\b|ecparam\b|req[^\n]*-newkey\b)|ssh-keygen[^\n]*-f\s+\S+)",
     re.IGNORECASE,
 )
-_IDEMPOTENT_GUARD_RX = re.compile(r"\[\s*(?:!?\s*-[ef]|test\s+!?\s*-[ef])\b|test\s+!?\s*-[ef]\b")
+_READONLY_SSH_KEYGEN_RX = re.compile(r"\bssh-keygen\b[^\n;|&]*(?:\s-[lyBFHRQ]\b|\s-[a-zA-Z]*[ly][a-zA-Z]*\b)")
+_KEYGEN_TARGET_RX = re.compile(r"(?:>|(?:-out|-f))\s*[\"']?([^\s\"';|&]+)[\"']?")
+_GUARD_CLAUSE_RX = re.compile(
+    r"(?:\[\s*(?:(!)\s*)?-[ef]\s+[\"']?([^\s\"'\]]+)[\"']?\s*\]|test\s+(?:(!)\s*)?-[ef]\s+[\"']?([^\s\"';|&]+)[\"']?)"
+    r"\s*(\|\||&&)\s*$"
+)
+
+
+def _is_unsafe_keygen(code, match):
+    """Return True if keygen match is unsafe (writes a key without a matching idempotent guard)."""
+    text = match.group(0)
+    if text.lower().startswith("ssh-keygen") and _READONLY_SSH_KEYGEN_RX.search(code[match.start():]):
+        return False
+    guard = _GUARD_CLAUSE_RX.search(code[: match.start()])
+    if not guard:
+        return True
+    negated = bool(guard.group(1) or guard.group(3))
+    guard_target = guard.group(2) or guard.group(4)
+    op = guard.group(5)
+    # Valid: [ -e f ] || cmd  OR  [ ! -e f ] && cmd
+    if (op == "||" and negated) or (op == "&&" and not negated):
+        return True
+    rest = code[match.start():]
+    target_match = _KEYGEN_TARGET_RX.search(rest)
+    if target_match and guard_target != target_match.group(1):
+        return True
+    return False
 def _strip_inline_comment(line):
     """Return the shell code before an unquoted inline comment."""
     quote = ""
@@ -42,12 +68,16 @@ def _strip_inline_comment(line):
 
 _SECRET_LEAK_RXS = (
     ("bearer token", re.compile(r"\bBearer\s+(?!\[REDACTED\](?:[\s\"'`]|$))[A-Za-z0-9._~+/=-]{8,}")),
-    ("passphrase", re.compile(r"(?i)\bpass(?:phrase|out)?\s*[:=]\s*(?!(?:[\"']?\[REDACTED\][\"']?)(?:[\s,;]|$))\S+")),
+    ("passphrase", re.compile(
+        r"(?i)\bpass(?:phrase|out)?(?:[\"']?\s*(?::(?!=)|=)\s*(?!(?:[\"']\[REDACTED\][\"']|\[REDACTED\](?:[\s,;}\]]|$)))(?:\"[^\"]+\"|'[^']+'|\S+)"
+        r"|\s*:=\s*(?!(?:[\"']\[REDACTED\][\"']|\[REDACTED\](?:[\s,;}\]]|$)))(?:\"[^\"]+\"|'[^']+'))"
+    )),
     (
         "credential assignment",
         re.compile(
             r"(?i)\b[A-Z0-9_]*(?:SECRET|TOKEN|PASSWORD|PASSWD|DB_PASS|API_KEY|PRIVATE_KEY|AUTH_KEY)\b"
-            r"\s*[:=]\s*(?!(?:[\"']?\[REDACTED\][\"']?)(?:[\s,;]|$))(?:\"[^\"]+\"|'[^']+'|\S+)"
+            r"(?:[\"']?\s*(?::(?!=)|=)\s*(?!(?:[\"']\[REDACTED\][\"']|\[REDACTED\](?:[\s,;}\]]|$)))(?:\"[^\"]+\"|'[^']+'|\S+)"
+            r"|\s*:=\s*(?!(?:[\"']\[REDACTED\][\"']|\[REDACTED\](?:[\s,;}\]]|$)))(?:\"[^\"]+\"|'[^']+'))"
         ),
     ),
     (
@@ -105,7 +135,7 @@ def validate_full_report(text):
     for lineno, line in enumerate(text.splitlines(), 1):
         code = _strip_inline_comment(line)
         for match in _UNSAFE_KEYGEN_RX.finditer(code):
-            if not _IDEMPOTENT_GUARD_RX.search(code[: match.start()]):
+            if _is_unsafe_keygen(code, match):
                 errors.append(f"line {lineno}: unsafe non-idempotent key-gen command (guard with '[ -e <key> ] || ...')")
                 break
         for label, rx in _SECRET_LEAK_RXS:
@@ -130,19 +160,19 @@ def validate_report(text):
     for lineno, line in enumerate(lines, 1):
         code = _strip_inline_comment(line)
         for match in _UNSAFE_KEYGEN_RX.finditer(code):
-            if not _IDEMPOTENT_GUARD_RX.search(code[: match.start()]):
+            if _is_unsafe_keygen(code, match):
                 errors.append(f"line {lineno}: unsafe non-idempotent key-gen command (guard with '[ -e <key> ] || ...')")
                 break
         for label, rx in _SECRET_LEAK_RXS:
             if rx.search(line):
                 errors.append(f"line {lineno}: possible unredacted secret ({label})")
 
-    if not re.search(r"\d+\s+findings\s+in\s+`?pqc-report-full\.md`?", text):
+    if not re.search(r"\d+\s+findings?\s+in\s+`?pqc-report-full\.md`?", text):
         errors.append("missing '<N> findings in pqc-report-full.md' reference")
 
     positions = {}
     for block in REQUIRED_BLOCKS:
-        m = re.search(rf"(?m)^(?:#+\s*|\*\*)?{re.escape(block)}\b", text)
+        m = re.search(rf"(?m)^(?:#+\s*|\*\*)?{re.escape(block)}(?:\*\*)?(?:\s*[:\u2014\-]|$)", text)
         if not m:
             errors.append(f"missing required block: {block}")
         else:

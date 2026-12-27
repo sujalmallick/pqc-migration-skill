@@ -35,6 +35,7 @@ SKIP_FILES = {
 MAX_BYTES = 1_000_000
 MAX_LINE_LEN = 2000
 MAX_BASELINE_BYTES = 5_000_000
+MAX_PQCIGNORE_BYTES = 1_000_000
 MAX_SKIPPED_FILES_PER_REASON = 50
 SKILL_VERSION = "1.0.0"
 _VALID_GIT_REF_RE = re.compile(r"^[A-Za-z0-9._/@^~:-]+$")
@@ -84,7 +85,7 @@ RULES = [
      r"(rsa\.generate_private_key|RSA\.generate|rsa\.GenerateKey|pki\.GenerateRSAPrivateKey\s*\(|generateKeyPair(Sync)?\(\s*[\"']rsa|KeyPairGenerator\.getInstance\(\s*[\"']RSA|openssl\s+genrsa|openssl\s+genpkey[^\n]*?-algorithm\s+(?i:RSA)\b|-newkey\s+rsa|rsa:\d{3,4}|ssh-keygen[^\n]*-t\s+rsa|NodeRSA|node-rsa|RSA_generate_key|RSACryptoServiceProvider|RSA\.Create|openssl_pkey_new|OpenSSL::PKey::RSA|RsaPrivateKey::new|RsaKeyPairGenerator)",
      "RSA key generation. Inventory what the key protects and plan a PQ replacement (see references).", None),
     ("ecc-keygen", "key-generation", "MEDIUM",
-     r"(\bCrypto\.PublicKey\.ECC\b|\bfrom\s+Crypto\.PublicKey\s+import\s+ECC\b|"
+     r"(\bCrypto(?:dome)?\.PublicKey\.ECC\b|\bfrom\s+Crypto(?:dome)?\.PublicKey\s+import\s+ECC\b|"
      r"ec\.generate_private_key|ecdsa\.GenerateKey|pki\.GenerateECPrivateKey\s*\(|elliptic\.P(256|384|521)|KeyPairGenerator\.getInstance\(\s*[\"'](?:EC|Ed25519|Ed448|EdDSA)|"
      r"\bECGenParameterSpec\b|ed25519\.GenerateKey|Ed25519PrivateKey|generateKeyPair(Sync)?\(\s*[\"'](ec|ed25519)|openssl\s+ecparam|openssl\s+genpkey[^\n]*?-algorithm\s+(?i:EC|ED25519|X25519)\b|OpenSSL::PKey::EC\.(?:generate|new)\s*\(|ECDsa\.Create|p256::|p384::|SigningKey::random|ssh-keygen[^\n]*-t\s+(ecdsa|ed25519)|\bSecKeyCreateRandomKey\b|(?:P256|P384|P521|Curve25519)\.Signing\.PrivateKey\b)",
      "Elliptic-curve keys are also broken by Shor's algorithm. Treat like RSA.", None),
@@ -116,7 +117,7 @@ RULES = [
 
     # ---- Key / cert material ----
     ("key-files", "key-material", "INFO",
-     r"(-----BEGIN (?:RSA |EC |DSA |ENCRYPTED |OPENSSH )?PRIVATE KEY-----|-----BEGIN PGP PRIVATE KEY BLOCK-----|-----BEGIN CERTIFICATE-----|ssh-rsa AAAA|ecdsa-sha2-nistp\d+ AAAA|ssh-ed25519 AAAA)",
+     r"(-----BEGIN (?:RSA |EC |DSA |ED25519 |ENCRYPTED |OPENSSH )?PRIVATE KEY-----|-----BEGIN PGP PRIVATE KEY BLOCK-----|-----BEGIN CERTIFICATE-----|ssh-rsa AAAA|ecdsa-sha2-nistp\d+ AAAA|ssh-ed25519 AAAA)",
      "Key or certificate file in repo. Check algorithm with `openssl x509 -noout -text`. Private keys should not be committed.", None),
 
     # ---- Libraries ----
@@ -232,9 +233,10 @@ _RULE_KEYWORDS = {
 
 _SECRET_PATTERNS = [
     (re.compile(r"\bBearer\s+[A-Za-z0-9._~+/=-]{8,}"), "Bearer [REDACTED]"),
-    (re.compile(r"(?i)\b(pass(?:phrase|out)?\s*(?::(?!=)|=)\s*)\S+"), r"\1[REDACTED]"),
-    (re.compile(r"(?i)(\b[A-Z0-9_]*(?:SECRET|TOKEN|PASSWORD|PASSWD|API_KEY|PRIVATE_KEY|AUTH_KEY)\b\s*(?::(?!=)|=)\s*)(?:\"[^\"]*\"|'[^']*'|\S+)"), r"\1[REDACTED]"),
-    (re.compile(r"(-----BEGIN (?:RSA |EC |DSA |ENCRYPTED |OPENSSH )?PRIVATE KEY-----|-----BEGIN PGP PRIVATE KEY BLOCK-----).*"), r"\1 [content hidden]"),
+    (re.compile(r"(?i)\b(pass(?:phrase|out)?[\"']?\s*(?::(?!=)|=)\s*)(?:\"[^\"]*\"|'[^']*'|\S+)"), r"\1[REDACTED]"),
+    (re.compile(r"(?i)(\b[A-Z0-9_]*(?:SECRET|TOKEN|PASSWORD|PASSWD|DB_PASS|API_KEY|PRIVATE_KEY|AUTH_KEY)\b[\"']?\s*(?::(?!=)|=)\s*)(?:\"[^\"]*\"|'[^']*'|\S+)"), r"\1[REDACTED]"),
+    (re.compile(r"(?i)\b((?:pass(?:phrase|out)?|[A-Z0-9_]*(?:SECRET|TOKEN|PASSWORD|PASSWD|DB_PASS|API_KEY|PRIVATE_KEY|AUTH_KEY))\s*:=\s*)(?:\"[^\"]*\"|'[^']*')"), r"\1[REDACTED]"),
+    (re.compile(r"(-----BEGIN (?:RSA |EC |DSA |ED25519 |ENCRYPTED |OPENSSH )?PRIVATE KEY-----|-----BEGIN PGP PRIVATE KEY BLOCK-----).*"), r"\1 [content hidden]"),
     (re.compile(r"(ssh-(?:rsa|ed25519)|ecdsa-sha2-nistp\d+)\s+AAAA\S+"), r"\1 [content hidden]"),
 ]
 
@@ -310,14 +312,37 @@ def is_gitignored(rel_posix: str, name: str, is_dir: bool, rules) -> bool:
     return ignored
 
 
+def _is_reparse_point(path: str) -> bool:
+    """True for symlinks and Windows NTFS directory junctions (Python 3.12+)."""
+    if os.path.islink(path):
+        return True
+    is_junction = getattr(os.path, "isjunction", None)
+    return bool(is_junction and is_junction(path))
+
+
 def load_pqcignore(root: str, ignore_file=None):
     """Load .pqcignore rules requiring '<pattern> # <reason>' on every rule line."""
     is_repo_local = ignore_file is None
     path = ignore_file if ignore_file else os.path.join(root, ".pqcignore")
+    if is_repo_local and _is_reparse_point(path):
+        return [], [f"{path}: refusing symlink or junction .pqcignore"], True
     if not os.path.isfile(path):
         if ignore_file:
             return [], [f"ignore file not found: {path}"], False
         return [], [], False
+    if is_repo_local:
+        try:
+            root_real = os.path.realpath(root)
+            path_real = os.path.realpath(path)
+            if os.path.commonpath([root_real, path_real]) != root_real:
+                return [], [f"{path}: .pqcignore resolves outside repository root"], True
+        except ValueError:
+            return [], [f"{path}: .pqcignore resolves outside repository root"], True
+    try:
+        if os.path.getsize(path) > MAX_PQCIGNORE_BYTES:
+            return [], [f"{path}: ignore file exceeds {MAX_PQCIGNORE_BYTES} bytes"], is_repo_local
+    except OSError as exc:
+        return [], [f"{path}: {exc}"], is_repo_local
     rules = []
     errors = []
     try:
@@ -445,7 +470,7 @@ def iter_files(root, excludes, self_dir, pqcignore_rules=None, pqcignore_hits=No
             d_path = os.path.join(dirpath, d)
             if d in SKIP_DIRS or os.path.abspath(d_path) == self_dir:
                 continue
-            if os.path.islink(d_path):
+            if _is_reparse_point(d_path):
                 _record_skip(skipped, "symlink")
                 continue
             d_rel = f"{rel_dir}/{d}" if rel_dir else d
@@ -458,7 +483,7 @@ def iter_files(root, excludes, self_dir, pqcignore_rules=None, pqcignore_hits=No
             if fn in SKIP_FILES:
                 continue
             path = os.path.join(dirpath, fn)
-            if os.path.islink(path):
+            if _is_reparse_point(path):
                 _record_skip(skipped, "symlink")
                 continue
             try:
@@ -586,9 +611,75 @@ def _cargo_toml_skip_lines(file_lines):
 
 
 def _strip_comment_text(line):
+    """Strip comments outside quoted string literals (handles #, //, and /* ... */)."""
     if COMMENT_LINE.match(line):
         return ""
-    return INLINE_COMMENT.sub("", line)
+    out = []
+    quote = ""
+    escaped = False
+    i = 0
+    n = len(line)
+    while i < n:
+        ch = line[i]
+        if escaped:
+            out.append(ch)
+            escaped = False
+            i += 1
+            continue
+        if quote:
+            out.append(ch)
+            if ch == "\\":
+                escaped = True
+            elif ch == quote:
+                quote = ""
+            i += 1
+            continue
+        if ch in ('"', "'"):
+            quote = ch
+            out.append(ch)
+            i += 1
+            continue
+        if ch == "/" and i + 1 < n and line[i + 1] == "*":
+            end = line.find("*/", i + 2)
+            if end == -1:
+                break
+            out.append(" ")
+            i = end + 2
+            continue
+        if (ch == "#" or (ch == "/" and i + 1 < n and line[i + 1] == "/")) and (
+            i == 0 or line[i - 1].isspace() or line[i - 1] == ";"
+        ):
+            break
+        out.append(ch)
+        i += 1
+    return "".join(out)
+
+
+_QUOTED_STR_RX = re.compile(r'"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'')
+
+
+def _strip_quoted_strings(line):
+    return _QUOTED_STR_RX.sub('""', line)
+
+
+def _should_upgrade_finding(existing, new_conf, new_sev):
+    if new_conf == "low":
+        return False
+    if existing["confidence"] == "low":
+        return True
+    return SEV_ORDER[new_sev] < SEV_ORDER[existing["severity"]]
+
+
+def _yaml_first_list_item_is_pq(code_lines, start_idx):
+    """Return True if the first non-empty YAML list entry after start_idx matches PQ_LINE."""
+    for j in range(start_idx, len(code_lines)):
+        s = code_lines[j].strip()
+        if not s:
+            continue
+        if s.startswith("-"):
+            return bool(PQ_LINE.search(s))
+        return False
+    return False
 
 
 def _window_has_pq(code_lines, idx):
@@ -653,10 +744,14 @@ def scan(root, excludes, pqcignore_rules=None, pqcignore_hits=None, long_line_sk
         pkg_dep_lines = _package_json_dep_lines(file_lines) if fn == "package.json" else None
         cargo_skip_lines = _cargo_toml_skip_lines(file_lines) if fn == "Cargo.toml" else None
         code_lines = None
-        if "x25519mlkem768" in text_low:
+        is_go = fn.endswith(".go")
+        is_yaml = fn.endswith((".yaml", ".yml"))
+        if "x25519mlkem768" in text_low or "secp256r1mlkem768" in text_low or "mlkem" in text_low:
             code_lines = [_strip_comment_text(ln) for ln in file_lines]
-            file_has_pq_default = any("x25519mlkem768" in ln.lower() for ln in code_lines)
+            pq_check_lines = [_strip_quoted_strings(ln) for ln in code_lines] if is_go else code_lines
+            file_has_pq_default = any("x25519mlkem768" in ln.lower() for ln in pq_check_lines)
         else:
+            pq_check_lines = None
             file_has_pq_default = False
         if not active_rules and not (py_parsed and py_ast_hits):
             for line in file_lines:
@@ -686,7 +781,7 @@ def scan(root, excludes, pqcignore_rules=None, pqcignore_hits=None, long_line_sk
                 if rx.search(line):
                     cur_rid, cur_sev, cur_note = rid, sev, note
                     if line_code is None:
-                        line_code = INLINE_COMMENT.sub("", line)
+                        line_code = _strip_comment_text(line)
                         is_comment = bool(COMMENT_LINE.match(line))
                     if fn.endswith((".yaml", ".yml")) and _YAML_DESC_LINE.match(line):
                         continue
@@ -707,14 +802,17 @@ def scan(root, excludes, pqcignore_rules=None, pqcignore_hits=None, long_line_sk
                     if cur_rid in PQ_SUPPRESS:
                         if line_is_pq is None:
                             line_is_pq = bool(PQ_LINE.search(line_code))
-                            if not line_is_pq and line_code.rstrip().endswith(":") and lineno < len(file_lines):
-                                nxt = _strip_comment_text(file_lines[lineno])
-                                if nxt.lstrip().startswith("-") and PQ_LINE.search(nxt):
-                                    line_is_pq = True
-                            if not line_is_pq and file_has_pq_default and not line_code.rstrip().endswith(";"):
+                            if not line_is_pq and is_yaml and line_code.rstrip().endswith(":") and lineno < len(file_lines):
                                 if code_lines is None:
                                     code_lines = [_strip_comment_text(ln) for ln in file_lines]
-                                if _window_has_pq(code_lines, lineno - 1) or (cur_rid == "tls-groups" and "defaultCurves" in line_code):
+                                if _yaml_first_list_item_is_pq(code_lines, lineno):
+                                    line_is_pq = True
+                            if not line_is_pq and not is_yaml and file_has_pq_default and not line_code.rstrip().endswith(";"):
+                                if pq_check_lines is None:
+                                    if code_lines is None:
+                                        code_lines = [_strip_comment_text(ln) for ln in file_lines]
+                                    pq_check_lines = [_strip_quoted_strings(ln) for ln in code_lines] if is_go else code_lines
+                                if _window_has_pq(pq_check_lines, lineno - 1) or (cur_rid == "tls-groups" and "defaultCurves" in line_code):
                                     line_is_pq = True
                         if line_is_pq:
                             if cur_rid == "tls-groups":
@@ -787,8 +885,8 @@ def scan(root, excludes, pqcignore_rules=None, pqcignore_hits=None, long_line_sk
                         deduped[key]["count"] += 1
                         if lineno not in deduped[key]["lines"]:
                             deduped[key]["lines"].append(lineno)
-                        # Upgrade if a non-comment line is seen later in the same src/infra file
-                        if deduped[key]["confidence"] == "low" and confidence != "low":
+                        # Upgrade if a non-comment line or higher-severity hit is seen later in the same file
+                        if _should_upgrade_finding(deduped[key], confidence, cur_sev):
                             deduped[key]["confidence"] = confidence
                             deduped[key]["severity"] = cur_sev
                             deduped[key]["line"] = lineno
@@ -839,7 +937,7 @@ def scan(root, excludes, pqcignore_rules=None, pqcignore_hits=None, long_line_sk
                         deduped[key]["count"] += 1
                         if hit_snippets is not None:
                             hit_snippets.setdefault((ast_rid, rel.replace("\\", "/")), []).append(norm_snip)
-                    if deduped[key]["confidence"] == "low" and confidence != "low":
+                    if _should_upgrade_finding(deduped[key], confidence, cur_sev):
                         deduped[key]["confidence"] = confidence
                         deduped[key]["severity"] = cur_sev
                         deduped[key]["line"] = ast_lineno
