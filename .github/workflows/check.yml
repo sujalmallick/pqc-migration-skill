@@ -88,7 +88,12 @@ jobs:
           if echo "$CHANGED" | grep -q "^tests/golden/"; then
             NEEDS_CHANGELOG=1
           fi
-          if git diff "$BASE...HEAD" -- pqc-migration/scripts/scan_repo.py | grep -q "schema_version"; then
+          # Only inspect added/removed lines (not unchanged context lines) across schema emitters.
+          if git diff -U0 "$BASE...HEAD" -- \
+              pqc-migration/scripts/scan_repo.py \
+              pqc-migration/scripts/cbom.py \
+              pqc-migration/scripts/graph.py \
+            | grep -E '^[+-]([^+-].*)?schema_version' >/dev/null; then
             NEEDS_CHANGELOG=1
           fi
           if [ "$NEEDS_CHANGELOG" -eq 1 ] && ! echo "$CHANGED" | grep -q "^CHANGELOG.md$"; then
@@ -97,33 +102,49 @@ jobs:
           fi
           echo "format-guard passed."
 
-      - name: Base checks (overlay base branch tools/ and tests/ and run check.py)
+      - name: Base checks (lock base tools/ and tests/ unless maintainer-labeled)
         shell: bash
+        env:
+          PR_LABELS: ${{ toJson(github.event.pull_request.labels.*.name) }}
         run: |
           BASE_REF="${{ github.base_ref }}"
           if ! git ls-tree -r --name-only "origin/$BASE_REF" -- tools/check.py tests/ | grep -q "tools/check.py"; then
             echo "Base branch origin/$BASE_REF does not have tools/check.py and tests/ yet; skipping base-checks until merged."
             exit 0
           fi
-          # Preserve only brand-new rule fixture dirs added by this PR so new-rule PRs can pass
-          # test_every_rule_has_pos_and_neg_fixtures while keeping all base tools/ and tests/ locked.
-          NEW_FIXTURES=$(mktemp -d)
-          trap 'rm -rf "$NEW_FIXTURES"' EXIT
-          if [ -d tests/fixtures/rules ]; then
-            for d in tests/fixtures/rules/*/; do
-              [ -d "$d" ] || continue
-              rule=$(basename "$d")
-              if ! git ls-tree -d "origin/$BASE_REF" -- "tests/fixtures/rules/$rule" | grep -q .; then
-                cp -r "$d" "$NEW_FIXTURES/$rule"
-              fi
-            done
+          if ! git merge-base --is-ancestor "origin/$BASE_REF" HEAD; then
+            echo "::warning::PR branch is behind origin/$BASE_REF — update branch so base-checks test against the latest tests/."
           fi
-          rm -rf tools tests
-          git checkout "origin/$BASE_REF" -- tools/ tests/
-          if [ -d "$NEW_FIXTURES" ]; then
-            for d in "$NEW_FIXTURES"/*/; do
-              [ -d "$d" ] || continue
-              cp -r "$d" "tests/fixtures/rules/$(basename "$d")"
-            done
+          KEEP_PR_TESTS=0
+          if python -c "import json, os, sys; sys.exit(0 if 'intentional-test-change' in json.loads(os.environ.get('PR_LABELS') or '[]') else 1)"; then
+            KEEP_PR_TESTS=1
+            echo "Maintainer label 'intentional-test-change' present: keeping PR tests/ while still locking base tools/."
           fi
+          if [ "$KEEP_PR_TESTS" -eq 1 ]; then
+            rm -rf tools
+            git checkout "origin/$BASE_REF" -- tools/
+          else
+            # Preserve only brand-new rule fixture dirs added by this PR so new-rule PRs can pass
+            # test_every_rule_has_pos_and_neg_fixtures while keeping all base tools/ and tests/ locked.
+            NEW_FIXTURES=$(mktemp -d)
+            trap 'rm -rf "$NEW_FIXTURES"' EXIT
+            if [ -d tests/fixtures/rules ]; then
+              for d in tests/fixtures/rules/*/; do
+                [ -d "$d" ] || continue
+                rule=$(basename "$d")
+                if ! git ls-tree -d "origin/$BASE_REF" -- "tests/fixtures/rules/$rule" | grep -q .; then
+                  cp -r "$d" "$NEW_FIXTURES/$rule"
+                fi
+              done
+            fi
+            rm -rf tools tests
+            git checkout "origin/$BASE_REF" -- tools/ tests/
+            if [ -d "$NEW_FIXTURES" ]; then
+              for d in "$NEW_FIXTURES"/*/; do
+                [ -d "$d" ] || continue
+                cp -r "$d" "tests/fixtures/rules/$(basename "$d")"
+              done
+            fi
+          fi
+          python -c "import os, zipfile; z=zipfile.ZipFile('pqc-migration-claude-ai.skill','w',zipfile.ZIP_DEFLATED); txt=open('pqc-migration/SKILL.md',encoding='utf-8').read(); parts=txt.split('---\n',2); fm='\n'.join(l for l in parts[1].splitlines() if l.split(':',1)[0].strip() in {'name','description','license','allowed-tools','metadata','compatibility'}); z.writestr('pqc-migration/SKILL.md','---\n'+fm+'\n---\n'+parts[2]); [z.write(os.path.join(dp,fn), os.path.join(dp,fn).replace('\\\\','/')) for sub in ('references','scripts') for dp,_,fns in os.walk(os.path.join('pqc-migration',sub)) for fn in fns if not fn.endswith('.pyc')]; z.close()"
           python tools/check.py --ci

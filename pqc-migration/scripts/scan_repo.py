@@ -312,12 +312,14 @@ def is_gitignored(rel_posix: str, name: str, is_dir: bool, rules) -> bool:
     return ignored
 
 
+_IS_JUNCTION = getattr(os.path, "isjunction", None) if os.name == "nt" else None
+
+
 def _is_reparse_point(path: str) -> bool:
     """True for symlinks and Windows NTFS directory junctions (Python 3.12+)."""
     if os.path.islink(path):
         return True
-    is_junction = getattr(os.path, "isjunction", None)
-    return bool(is_junction and is_junction(path))
+    return bool(_IS_JUNCTION and _IS_JUNCTION(path))
 
 
 def load_pqcignore(root: str, ignore_file=None):
@@ -483,7 +485,8 @@ def iter_files(root, excludes, self_dir, pqcignore_rules=None, pqcignore_hits=No
             if fn in SKIP_FILES:
                 continue
             path = os.path.join(dirpath, fn)
-            if _is_reparse_point(path):
+            # NTFS junctions are directories only; os.path.islink() + commonpath below cover files.
+            if os.path.islink(path):
                 _record_skip(skipped, "symlink")
                 continue
             try:
@@ -614,6 +617,8 @@ def _strip_comment_text(line):
     """Strip comments outside quoted string literals (handles #, //, and /* ... */)."""
     if COMMENT_LINE.match(line):
         return ""
+    if "#" not in line and "//" not in line and "/*" not in line:
+        return line
     out = []
     quote = ""
     escaped = False
