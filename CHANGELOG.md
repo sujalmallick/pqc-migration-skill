@@ -1,6 +1,13 @@
 # Changelog
 
 ## Unreleased
+- **Scanner & AST correctness (`scan_repo.py`, `ast_python.py`)**:
+  - Fix `#329`: remove `ecc-keygen` from `PQ_SUPPRESS`, strip comments (including `;#...`) before PQ suppression checks, stop nearby line windows at `{`/`}` block boundaries, and skip window lookaround for `;`-terminated single-line directives.
+  - Fix `#332`: catch `(SyntaxError, RecursionError, ValueError, MemoryError)` in `ast_python.analyze_python()`, scope import aliases per function/class/lambda, upgrade `low` comment hits when an AST hit resolves to `high`/`medium`, and avoid re-adding `tls-protocols` on lines containing non-disabled `TLSv1_3`.
+  - Distinguish `backup-upload` note text when an encryption cue is detected vs absent on the line (no schema or rule-ID change).
+  - Harden `#330` (explicit error if scan root cannot be mapped from `git rev-parse --show-toplevel`) and `#331` (hash all sorted redacted hit snippets for baseline fingerprints).
+- **Docs alignment (`README.md`, `RELEASE_NOTES.md`)**:
+  - Label `B_7c` as a prior version alongside `-24.3%` vs rules-only and recall figures; warn `v1.0.0` users not to gate merges on `--baseline`/`--diff` until `v1.0.1`; sync live-tested agent status and test counts in `RELEASE_NOTES.md`.
 
 ## v1.0.0 (2026-12-26)
 - **Chat recall & release readiness (`SKILL.md`, `scan_repo.py`)**:

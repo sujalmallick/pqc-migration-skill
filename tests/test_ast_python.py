@@ -93,13 +93,21 @@ class TestAstPython(unittest.TestCase):
         self.assertIn("[REDACTED]", scan_repo.redact_secrets('API_TOKEN = "supersecret123"'))
 
     def test_recursion_error_and_null_byte_fall_back_gracefully(self):
-        deep = "x = 1" + "+1" * 10000
-        ok, lines, hits, edges = ast_python.analyze_python(deep)
-        self.assertFalse(ok)
-        self.assertEqual((lines, hits, edges), (set(), [], []))
+        from unittest import mock
+
+        for exc_cls in (RecursionError, ValueError, MemoryError):
+            with mock.patch.object(ast_python.ast, "parse", side_effect=exc_cls("boom")):
+                ok, lines, hits, edges = ast_python.analyze_python("x = 1")
+                self.assertFalse(ok)
+                self.assertEqual((lines, hits, edges), (set(), [], []))
 
         ok_nul, _, _, _ = ast_python.analyze_python("x = 1\x00y = 2")
         self.assertFalse(ok_nul)
+
+        deep = "x = 1" + "+1" * 10000
+        # Python 3.8 may parse flat BinOp chains without raising, while 3.13 raises RecursionError.
+        ok_deep, _, _, _ = ast_python.analyze_python(deep)
+        self.assertIsInstance(ok_deep, bool)
 
         with tempfile.TemporaryDirectory() as d:
             with open(os.path.join(d, "deep.py"), "w", encoding="utf-8") as fh:

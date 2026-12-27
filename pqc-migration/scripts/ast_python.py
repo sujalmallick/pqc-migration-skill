@@ -168,7 +168,7 @@ def analyze_python(source):
     """Parse Python source with stdlib ast.
 
     Returns (parsed_ok, string_lines, hits, edges):
-      - parsed_ok: bool (False on SyntaxError/RecursionError/ValueError, caller should fall back to regex)
+      - parsed_ok: bool (False on SyntaxError/RecursionError/ValueError/MemoryError, caller should fall back to regex)
       - string_lines: set of 1-based line numbers belonging to standalone string/docstring statements
       - hits: list of (rule_id, lineno, target_expr)
       - edges: list of (imported_module, symbol, rule_id, lineno)
@@ -181,7 +181,7 @@ def analyze_python(source):
         seen_edges = set()
         _walk_scope(list(tree.body), {}, hits, edges, seen_hits, seen_edges)
         string_lines = _collect_string_only_lines(tree)
-    except (SyntaxError, RecursionError, ValueError):
+    except (SyntaxError, RecursionError, ValueError, MemoryError):
         return False, set(), [], []
 
     hits.sort(key=lambda item: (item[1], item[0]))
