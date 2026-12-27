@@ -92,6 +92,72 @@ class TestAstPython(unittest.TestCase):
         self.assertEqual(scan_repo.redact_secrets(go_line), go_line)
         self.assertIn("[REDACTED]", scan_repo.redact_secrets('API_TOKEN = "supersecret123"'))
 
+    def test_recursion_error_and_null_byte_fall_back_gracefully(self):
+        deep = "x = 1" + "+1" * 10000
+        ok, lines, hits, edges = ast_python.analyze_python(deep)
+        self.assertFalse(ok)
+        self.assertEqual((lines, hits, edges), (set(), [], []))
+
+        ok_nul, _, _, _ = ast_python.analyze_python("x = 1\x00y = 2")
+        self.assertFalse(ok_nul)
+
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, "deep.py"), "w", encoding="utf-8") as fh:
+                fh.write(deep + "\nrsa.generate_private_key(65537, 2048)\n")
+            proc = subprocess.run(
+                [sys.executable, SCAN_SCRIPT, d, "--json"],
+                capture_output=True, text=True, timeout=30,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            findings = json.loads(proc.stdout)["findings"]
+            self.assertIn(("rsa-keygen", "deep.py"), {(f["rule"], f["file"]) for f in findings})
+
+    def test_sibling_functions_do_not_collide_aliases(self):
+        src = (
+            "def f1():\n"
+            "    from cryptography.hazmat.primitives.asymmetric import rsa as k\n"
+            "    return k.generate_private_key(public_exponent=65537, key_size=2048)\n"
+            "def f2():\n"
+            "    from cryptography.hazmat.primitives.asymmetric import ec as k\n"
+            "    return k.generate_private_key(k.SECP256R1())\n"
+        )
+        ok, _, hits, _ = ast_python.analyze_python(src)
+        self.assertTrue(ok)
+        by_line = {ln: rid for rid, ln, _ in hits}
+        self.assertEqual(by_line.get(3), "rsa-keygen")
+        self.assertEqual(by_line.get(6), "ecc-keygen")
+
+    def test_comment_before_aliased_ast_call_upgrades_severity(self):
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, "alias_upgrade.py"), "w", encoding="utf-8") as fh:
+                fh.write(
+                    "# rsa.generate_private_key example\n"
+                    "from cryptography.hazmat.primitives.asymmetric import rsa as r\n"
+                    "k = r.generate_private_key(public_exponent=65537, key_size=2048)\n"
+                )
+            proc = subprocess.run(
+                [sys.executable, SCAN_SCRIPT, d, "--json"],
+                capture_output=True, text=True, timeout=30,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            findings = [f for f in json.loads(proc.stdout)["findings"] if f["rule"] == "rsa-keygen"]
+            self.assertEqual(len(findings), 1)
+            self.assertEqual(findings[0]["confidence"], "high")
+            self.assertEqual(findings[0]["severity"], "MEDIUM")
+            self.assertEqual(findings[0]["line"], 3)
+
+    def test_ast_tls12_with_tls13_on_same_line_is_not_readded(self):
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, "tls_pair.py"), "w", encoding="utf-8") as fh:
+                fh.write("import ssl\nPROTOS = (ssl.PROTOCOL_TLSv1_2, ssl.PROTOCOL_TLSv1_3)\n")
+            proc = subprocess.run(
+                [sys.executable, SCAN_SCRIPT, d, "--json"],
+                capture_output=True, text=True, timeout=30,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            findings = json.loads(proc.stdout)["findings"]
+            self.assertEqual([f for f in findings if f["rule"] == "tls-protocols"], [])
+
 
 if __name__ == "__main__":
     unittest.main()

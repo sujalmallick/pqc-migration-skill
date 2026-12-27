@@ -61,27 +61,16 @@ def _collect_string_only_lines(tree):
     return lines
 
 
-def analyze_python(source):
-    """Parse Python source with stdlib ast.
+_SCOPE_NODES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)
 
-    Returns (parsed_ok, string_lines, hits, edges):
-      - parsed_ok: bool (False on SyntaxError, caller should fall back to regex)
-      - string_lines: set of 1-based line numbers belonging to standalone string/docstring statements
-      - hits: list of (rule_id, lineno, target_expr)
-      - edges: list of (imported_module, symbol, rule_id, lineno)
-    """
-    try:
-        tree = ast.parse(source)
-    except SyntaxError:
-        return False, set(), [], []
 
-    aliases = {}
-    hits = []
-    edges = []
-    seen_hits = set()
-    seen_edges = set()
-
-    for node in ast.walk(tree):
+def _record_scope_imports(stmts, aliases, hits, edges, seen_hits, seen_edges):
+    """Collect import aliases and import-level hits for direct statements in a single scope."""
+    stack = list(stmts)
+    while stack:
+        node = stack.pop()
+        if isinstance(node, _SCOPE_NODES):
+            continue
         if isinstance(node, ast.Import):
             for alias in node.names:
                 local = alias.asname or alias.name.split(".")[0]
@@ -116,39 +105,85 @@ def analyze_python(source):
                     if edge not in seen_edges:
                         seen_edges.add(edge)
                         edges.append(edge)
+        else:
+            stack.extend(ast.iter_child_nodes(node))
 
-    def _expand_dotted(dotted):
-        parts = dotted.split(".")
-        if parts[0] in aliases:
-            base = aliases[parts[0]]
-            return ".".join([base] + parts[1:])
-        return dotted
 
-    for node in ast.walk(tree):
+def _expand_dotted(dotted, aliases):
+    parts = dotted.split(".")
+    if parts[0] in aliases:
+        base = aliases[parts[0]]
+        return ".".join([base] + parts[1:])
+    return dotted
+
+
+def _walk_scope(stmts, parent_aliases, hits, edges, seen_hits, seen_edges):
+    """Analyze a scope with its own copy of aliases so sibling functions do not collide."""
+    aliases = dict(parent_aliases)
+    _record_scope_imports(stmts, aliases, hits, edges, seen_hits, seen_edges)
+
+    stack = list(reversed(stmts))
+    while stack:
+        node = stack.pop()
+        if isinstance(node, _SCOPE_NODES):
+            child_body = [node.body] if isinstance(node, ast.Lambda) else list(node.body)
+            _walk_scope(child_body, aliases, hits, edges, seen_hits, seen_edges)
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                # Decorators and defaults are evaluated in the enclosing scope.
+                stack.extend(node.decorator_list)
+                stack.extend(node.args.defaults)
+                stack.extend(d for d in node.args.kw_defaults if d is not None)
+            elif isinstance(node, ast.ClassDef):
+                stack.extend(node.decorator_list)
+                stack.extend(node.bases)
+                stack.extend(kw.value for kw in node.keywords)
+            elif isinstance(node, ast.Lambda):
+                stack.extend(node.args.defaults)
+                stack.extend(d for d in node.args.kw_defaults if d is not None)
+            continue
         if isinstance(node, ast.Call):
             dotted = _resolve_dotted(node.func)
         elif isinstance(node, ast.Attribute):
             dotted = _resolve_dotted(node)
         else:
-            continue
-        if not dotted:
-            continue
-        expanded = _expand_dotted(dotted)
-        if "." not in expanded:
-            continue
-        mod_part, attr_part = expanded.rsplit(".", 1)
-        rid = _ATTR_CALL_RULES.get((mod_part, attr_part))
-        if rid:
-            key = (rid, node.lineno)
-            if key not in seen_hits:
-                seen_hits.add(key)
-                hits.append((rid, node.lineno, expanded))
-            edge = (mod_part, attr_part, rid, node.lineno)
-            if edge not in seen_edges:
-                seen_edges.add(edge)
-                edges.append(edge)
+            dotted = None
+        if dotted:
+            expanded = _expand_dotted(dotted, aliases)
+            if "." in expanded:
+                mod_part, attr_part = expanded.rsplit(".", 1)
+                rid = _ATTR_CALL_RULES.get((mod_part, attr_part))
+                if rid:
+                    key = (rid, node.lineno)
+                    if key not in seen_hits:
+                        seen_hits.add(key)
+                        hits.append((rid, node.lineno, expanded))
+                    edge = (mod_part, attr_part, rid, node.lineno)
+                    if edge not in seen_edges:
+                        seen_edges.add(edge)
+                        edges.append(edge)
+        stack.extend(reversed(list(ast.iter_child_nodes(node))))
 
-    string_lines = _collect_string_only_lines(tree)
+
+def analyze_python(source):
+    """Parse Python source with stdlib ast.
+
+    Returns (parsed_ok, string_lines, hits, edges):
+      - parsed_ok: bool (False on SyntaxError/RecursionError/ValueError, caller should fall back to regex)
+      - string_lines: set of 1-based line numbers belonging to standalone string/docstring statements
+      - hits: list of (rule_id, lineno, target_expr)
+      - edges: list of (imported_module, symbol, rule_id, lineno)
+    """
+    try:
+        tree = ast.parse(source)
+        hits = []
+        edges = []
+        seen_hits = set()
+        seen_edges = set()
+        _walk_scope(list(tree.body), {}, hits, edges, seen_hits, seen_edges)
+        string_lines = _collect_string_only_lines(tree)
+    except (SyntaxError, RecursionError, ValueError):
+        return False, set(), [], []
+
     hits.sort(key=lambda item: (item[1], item[0]))
     edges.sort(key=lambda item: (item[3], item[2], item[0], item[1]))
     return True, string_lines, hits, edges

@@ -132,7 +132,7 @@ RULES = [
     # ---- Outbound backups / uploads (lead for manual review) ----
     ("backup-upload", "backup", "INFO",
      r"(?:\b(?:pg_dump|mysqldump|mongodump|azcopy|aws\s+s3\s+(?:cp|sync)|az\s+storage\s+blob\s+upload|gsutil\s+(?:cp|rsync)|rclone\s+(?:copy|sync)|restic\s+backup|borg\s+create|s3(?:_client)?\.(?:upload_file|put_object)|BlobServiceClient|minio)\b|@azure/storage-blob|@google-cloud/storage)",
-     "Outbound backup or storage upload. Confirm encryption before upload, off-VM key backup/restore, failure alerting, and data retention.", None),
+     "Outbound backup or storage upload (no encryption cue detected on this line). Confirm encryption before upload, off-VM key backup/restore, failure alerting, and data retention.", None),
 
     # ---- PQC already present (good news) ----
     ("pqc-present", "pqc-present", "INFO",
@@ -161,9 +161,19 @@ _QUOTED_ERROR_JWT = re.compile(
 )
 _YAML_DESC_LINE = re.compile(r"^\s*description\s*:")
 _GO_MOD_VER_RX = re.compile(r"(?m)^\s*go\s+1\.(\d+)")
-PQ_SUPPRESS = {"kex-ecdh", "tls-groups", "ecc-keygen"}
+_BACKUP_ENCRYPT_RX = re.compile(
+    r"(?:\b(?:restic\s+backup|borg\s+create|gpg\s+(?:-e|-c|--encrypt|--symmetric)|age\s+(?:-e|-r|-R|-p)|"
+    r"openssl\s+enc|rclone\s+crypt|sse[-_]kms|ServerSideEncryption|server-side-encryption|KMSKeyId)\b|"
+    r"--sse(?:=|\s+)(?:aws:kms(?::dsse)?|AES256)\b)",
+    re.IGNORECASE,
+)
+_BACKUP_ENCRYPT_NOTE = (
+    "Outbound backup or storage upload with encryption cue detected. "
+    "Verify key management (PQ/hybrid for long-term archives), off-VM key backup/restore, failure alerting, and retention."
+)
+PQ_SUPPRESS = {"kex-ecdh", "tls-groups"}
 COMMENT_LINE = re.compile(r"^\s*(?:#|//|/\*|\*|<!--|;)")
-INLINE_COMMENT = re.compile(r"(?:^|\s)(?:#|//).*$|/\*.*?(?:\*/|$)")
+INLINE_COMMENT = re.compile(r"(?:^|(?<=;)|\s)(?:#|//).*$|/\*.*?(?:\*/|$)")
 DOC_EXTS = (".md", ".rst", ".txt", ".1", ".ronn", ".html", ".adoc")
 
 COMPILED = [(i, c, s, re.compile(p, re.IGNORECASE if i in {"tls-protocols", "old-runtime", "pqc-present"} else 0), n, g)
@@ -575,7 +585,36 @@ def _cargo_toml_skip_lines(file_lines):
     return skip
 
 
-def scan(root, excludes, pqcignore_rules=None, pqcignore_hits=None, long_line_skips=None, skipped=None, only_files=None, skipped_files=None):
+def _strip_comment_text(line):
+    if COMMENT_LINE.match(line):
+        return ""
+    return INLINE_COMMENT.sub("", line)
+
+
+def _window_has_pq(code_lines, idx):
+    """Check comment-stripped nearby lines within the same brace block for PQ_LINE."""
+    lo_bound = max(0, idx - 8)
+    hi_bound = min(len(code_lines), idx + 4)
+    for j in range(idx - 1, lo_bound - 1, -1):
+        cl = code_lines[j]
+        if "}" in cl:
+            break
+        if PQ_LINE.search(cl):
+            return True
+        if "{" in cl:
+            break
+    for j in range(idx + 1, hi_bound):
+        cl = code_lines[j]
+        if "{" in cl:
+            break
+        if PQ_LINE.search(cl):
+            return True
+        if "}" in cl:
+            break
+    return False
+
+
+def scan(root, excludes, pqcignore_rules=None, pqcignore_hits=None, long_line_skips=None, skipped=None, only_files=None, skipped_files=None, hit_snippets=None):
     self_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     scripts_dir = os.path.dirname(os.path.abspath(__file__))
     if scripts_dir not in sys.path:
@@ -613,7 +652,12 @@ def scan(root, excludes, pqcignore_rules=None, pqcignore_hits=None, long_line_sk
         file_lines = text.splitlines()
         pkg_dep_lines = _package_json_dep_lines(file_lines) if fn == "package.json" else None
         cargo_skip_lines = _cargo_toml_skip_lines(file_lines) if fn == "Cargo.toml" else None
-        file_has_pq_default = "x25519mlkem768" in text_low
+        code_lines = None
+        if "x25519mlkem768" in text_low:
+            code_lines = [_strip_comment_text(ln) for ln in file_lines]
+            file_has_pq_default = any("x25519mlkem768" in ln.lower() for ln in code_lines)
+        else:
+            file_has_pq_default = False
         if not active_rules and not (py_parsed and py_ast_hits):
             for line in file_lines:
                 if len(line) > MAX_LINE_LEN:
@@ -664,20 +708,21 @@ def scan(root, excludes, pqcignore_rules=None, pqcignore_hits=None, long_line_sk
                         if line_is_pq is None:
                             line_is_pq = bool(PQ_LINE.search(line_code))
                             if not line_is_pq and line_code.rstrip().endswith(":") and lineno < len(file_lines):
-                                nxt = INLINE_COMMENT.sub("", file_lines[lineno])
+                                nxt = _strip_comment_text(file_lines[lineno])
                                 if nxt.lstrip().startswith("-") and PQ_LINE.search(nxt):
                                     line_is_pq = True
-                            if not line_is_pq and file_has_pq_default:
-                                w_lo = max(0, lineno - 8)
-                                w_hi = min(len(file_lines), lineno + 4)
-                                window = "\n".join(file_lines[w_lo:w_hi])
-                                if PQ_LINE.search(window) or (cur_rid == "tls-groups" and "defaultCurves" in line_code):
+                            if not line_is_pq and file_has_pq_default and not line_code.rstrip().endswith(";"):
+                                if code_lines is None:
+                                    code_lines = [_strip_comment_text(ln) for ln in file_lines]
+                                if _window_has_pq(code_lines, lineno - 1) or (cur_rid == "tls-groups" and "defaultCurves" in line_code):
                                     line_is_pq = True
                         if line_is_pq:
                             if cur_rid == "tls-groups":
                                 cur_sev, cur_note, cur_rid = "INFO", "Post-quantum hybrid group configured: good.", "tls-groups-pq"
                             else:
                                 continue
+                    if cur_rid == "backup-upload" and _BACKUP_ENCRYPT_RX.search(line_code):
+                        cur_note = _BACKUP_ENCRYPT_NOTE
                     if cur_rid == "tls-protocols":
                         if fn.endswith((".yaml", ".yml")):
                             if not rx.search(line_code):
@@ -719,8 +764,11 @@ def scan(root, excludes, pqcignore_rules=None, pqcignore_hits=None, long_line_sk
                     snippet = redact_secrets(line.strip())
                     if cur_rid == "key-files" and "[content hidden]" not in snippet:
                         snippet = snippet[:30] + " [content hidden]"
+                    norm_snip = " ".join(snippet[:140].split())
 
                     key = (cur_rid, rel)
+                    if hit_snippets is not None:
+                        hit_snippets.setdefault((cur_rid, rel.replace("\\", "/")), []).append(norm_snip)
                     if key not in deduped:
                         deduped[key] = {
                             "rule": cur_rid,
@@ -745,12 +793,17 @@ def scan(root, excludes, pqcignore_rules=None, pqcignore_hits=None, long_line_sk
                             deduped[key]["severity"] = cur_sev
                             deduped[key]["line"] = lineno
                             deduped[key]["snippet"] = snippet[:140]
+                            deduped[key]["note"] = cur_note
         if py_parsed and py_ast_hits:
             rules_by_id = {r[0]: r for r in RULES}
             for ast_rid, ast_lineno, _ in py_ast_hits:
                 if ast_rid not in rules_by_id:
                     continue
                 _, cat, cur_sev, _, cur_note, _ = rules_by_id[ast_rid]
+                raw_full = file_lines[ast_lineno - 1] if 1 <= ast_lineno <= len(file_lines) else ""
+                ast_code = _strip_comment_text(raw_full)
+                if ast_rid == "tls-protocols" and TLS13_LINE.search(ast_code) and not _TLS13_DISABLE_RX.search(ast_code):
+                    continue
                 if path_type in ("tests", "docs", "vendored"):
                     confidence = "low"
                     if ast_rid not in ("pqc-present", "tls-groups-pq", "key-files"):
@@ -759,10 +812,13 @@ def scan(root, excludes, pqcignore_rules=None, pqcignore_hits=None, long_line_sk
                     confidence = "high"
                 else:
                     confidence = "medium"
-                raw_ln = file_lines[ast_lineno - 1].strip() if 1 <= ast_lineno <= len(file_lines) else ""
+                raw_ln = raw_full.strip()
                 snippet = redact_secrets(raw_ln)
+                norm_snip = " ".join(snippet[:140].split())
                 key = (ast_rid, rel)
                 if key not in deduped:
+                    if hit_snippets is not None:
+                        hit_snippets.setdefault((ast_rid, rel.replace("\\", "/")), []).append(norm_snip)
                     deduped[key] = {
                         "rule": ast_rid,
                         "category": cat,
@@ -781,6 +837,14 @@ def scan(root, excludes, pqcignore_rules=None, pqcignore_hits=None, long_line_sk
                         deduped[key]["lines"].append(ast_lineno)
                         deduped[key]["lines"].sort()
                         deduped[key]["count"] += 1
+                        if hit_snippets is not None:
+                            hit_snippets.setdefault((ast_rid, rel.replace("\\", "/")), []).append(norm_snip)
+                    if deduped[key]["confidence"] == "low" and confidence != "low":
+                        deduped[key]["confidence"] = confidence
+                        deduped[key]["severity"] = cur_sev
+                        deduped[key]["line"] = ast_lineno
+                        deduped[key]["snippet"] = snippet[:140]
+                        deduped[key]["note"] = cur_note
     return list(deduped.values()), files_scanned
 
 
@@ -975,17 +1039,23 @@ def render_sarif(findings):
     return json.dumps(sarif, indent=2)
 
 
-def finding_fingerprint(finding):
-    """Stable SHA-256 fingerprint for baseline matching using redacted snippet and hit count."""
-    snippet = " ".join(str(finding.get("snippet", "")).split())
-    count = finding.get("count", 1)
-    payload = f"{finding.get('rule', '')}\0{finding.get('file', '')}\0{count}\0{snippet}"
+def finding_fingerprint(finding, hit_snippets=None):
+    """Stable SHA-256 fingerprint for baseline matching using all redacted hit snippets when available."""
+    key = (finding.get("rule", ""), finding.get("file", ""))
+    snippets = hit_snippets.get(key) if hit_snippets is not None else None
+    if snippets:
+        body = "\0".join(sorted(snippets))
+        payload = f"{key[0]}\0{key[1]}\0{len(snippets)}\0{body}"
+    else:
+        snippet = " ".join(str(finding.get("snippet", "")).split())
+        count = finding.get("count", 1)
+        payload = f"{key[0]}\0{key[1]}\0{count}\0{snippet}"
     return hashlib.sha256(payload.encode("utf-8", errors="replace")).hexdigest()
 
 
-def write_baseline(path, findings):
+def write_baseline(path, findings, hit_snippets=None):
     """Write deterministic baseline JSON containing sorted finding fingerprints."""
-    fps = sorted({finding_fingerprint(f) for f in findings})
+    fps = sorted({finding_fingerprint(f, hit_snippets) for f in findings})
     data = {"baseline_version": 1, "fingerprints": fps}
     parent = os.path.dirname(os.path.abspath(path))
     if parent:
@@ -1052,6 +1122,11 @@ def git_changed_files(root, base_ref):
         err = proc.stderr.decode("utf-8", errors="replace").strip()
         return None, f"git diff failed (exit {proc.returncode}): {err or 'unknown error'}"
     root_real = os.path.realpath(root)
+    try:
+        if os.path.commonpath([toplevel_real, root_real]) != toplevel_real:
+            return None, f"scan root {root_real} is outside git toplevel {toplevel_real}"
+    except ValueError:
+        return None, f"scan root {root_real} cannot be mapped from git toplevel {toplevel_real}"
     changed = set()
     for entry in proc.stdout.split(b"\x00"):
         if not entry:
@@ -1136,17 +1211,18 @@ def main():
     long_line_skips = []
     skipped_counts = {}
     skipped_files = {}
-    findings, n = scan(root, args.exclude, pqcignore_rules, pqcignore_hits, long_line_skips, skipped_counts, only_files, skipped_files)
+    hit_snippets = {}
+    findings, n = scan(root, args.exclude, pqcignore_rules, pqcignore_hits, long_line_skips, skipped_counts, only_files, skipped_files, hit_snippets)
     findings.sort(key=lambda f: (SEV_ORDER[f["severity"]], f["rule"], f["file"], f["line"]))
 
     if args.write_baseline:
         try:
-            write_baseline(args.write_baseline, findings)
+            write_baseline(args.write_baseline, findings, hit_snippets)
         except OSError as exc:
             print(f"error: failed to write baseline: {exc}", file=sys.stderr)
             return 2
     if baseline_fps is not None:
-        findings = [f for f in findings if finding_fingerprint(f) not in baseline_fps]
+        findings = [f for f in findings if finding_fingerprint(f, hit_snippets) not in baseline_fps]
 
     def _build_json_payload(include_skill_version=False):
         payload = {"schema_version": 1}

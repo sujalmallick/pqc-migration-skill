@@ -47,7 +47,7 @@ parameter size or `-genkey`. It reports source and infrastructure matches as
 ## Why Use `pqc-migration`?
 
 - **Focused triage, not regex noise:** Separates urgent confidentiality risks (TLS key exchange, RSA-OAEP / ECDH encryption exposed to "harvest now, decrypt later") from lower-urgency short-lived tokens (`RS256` JWTs) and skips symmetric primitives (`AES-256-GCM`, `SHA-256`, `HS256`).
-- **Saves AI tokens and avoids overclaiming:** In benchmarks (below), structured scanning + triage reduces average input tokens by **~68%** (`64.1k` vs `203.1k` unguided) with **0 false alarms** and **0 overclaiming**.
+- **Saves AI tokens on earlier benchmark; recall trade-off:** In blind testing of a **prior version** (`B_7c`, `n=2`, 3 repos), structured scanning + triage used **68.4% fewer** input tokens than an unguided agent (`64.1k` vs `203.1k`) and **24.3% fewer** than rules-only (`84.7k`), with **0 false alarms** and **0 overclaiming** — though in later tests `B_7c` found fewer in-scope issues than rules-only (`50.0%` vs `86.4%`, and `57.1%` vs `96.4%` on `authelia`/`kubernetes-ingress`). `v1.0.0` has not yet been benchmarked on unseen repositories.
 - **Zero dependencies & CI-friendly:** Runs offline with Python 3.8+ stdlib only, supports `.pqcignore` (with required `# <reason>` audit trail), `--fail-on`, and `--json` output.
 
 ### Example: How It Helps on a Real Codebase
@@ -137,6 +137,8 @@ python pqc-migration/scripts/check_tls.py https://example.com:443
 # Pass --allow-private only for private, loopback, or link-local targets such as [::1]
 python pqc-migration/scripts/check_tls.py https://[::1]:443 --allow-private
 ```
+
+> **Note for `v1.0.0` users:** Do **not** gate CI merges on `--baseline` or `--diff` until `v1.0.1` ships (fixes for subdirectory `--diff` and per-finding `--baseline` fingerprinting are on `develop` in `#347` and follow-up PRs).
 
 The scanner's `--json` and `--full` output modes are mutually exclusive. `--max-per-rule N` requires `--full` and a positive `N`; repeat `--exclude GLOB` to skip paths (a leading `./` is accepted). It skips common generated caches (`.pytest_cache`, `.mypy_cache`, `.ruff_cache`) and lockfiles such as `uv.lock`. The `--cbom` and `--graph` lockfile inventories use the same default directory exclusions. Old-runtime findings include Node.js 6–20, Go 1.0–1.23, Ruby 2, and PHP 7 container image tags.
 

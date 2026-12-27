@@ -613,6 +613,80 @@ class TestScannerCLI(unittest.TestCase):
         self.assertEqual(scan_repo.classify_path(".sniffler/test-map.json"), "tests")
         self.assertEqual(scan_repo.classify_path("meta/test-map.json"), "tests")
 
+    def test_pq_comment_does_not_suppress_ecc_keygen_or_nginx_tls_groups(self):
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, "keys.go"), "w", encoding="utf-8") as fh:
+                fh.write(
+                    "// TODO: consider X25519MLKEM768 for TLS\n"
+                    "k, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)\n"
+                )
+            with open(os.path.join(d, "nginx_comment.conf"), "w", encoding="utf-8") as fh:
+                fh.write(
+                    "server {\n"
+                    "    ssl_ecdh_curve prime256v1; # TODO: X25519MLKEM768\n"
+                    "}\n"
+                    "server {\n"
+                    "    ssl_ecdh_curve prime256v1;#X25519MLKEM768\n"
+                    "}\n"
+                )
+            with open(os.path.join(d, "nginx_blocks.conf"), "w", encoding="utf-8") as fh:
+                fh.write(
+                    "server {\n"
+                    "    ssl_ecdh_curve X25519MLKEM768:X25519;\n"
+                    "}\n"
+                    "server {\n"
+                    "    ssl_ecdh_curve prime256v1;\n"
+                    "}\n"
+                )
+            r = self._run(d, "--json")
+            self.assertEqual(r.returncode, 0, r.stderr)
+            findings = json.loads(r.stdout)["findings"]
+            by_rf = {(f["rule"], f["file"]): f for f in findings}
+            self.assertIn(("ecc-keygen", "keys.go"), by_rf)
+            self.assertEqual(by_rf[("ecc-keygen", "keys.go")]["severity"], "MEDIUM")
+            self.assertIn(("tls-groups", "nginx_comment.conf"), by_rf)
+            self.assertEqual(by_rf[("tls-groups", "nginx_comment.conf")]["severity"], "HIGH")
+            self.assertNotIn(("tls-groups-pq", "nginx_comment.conf"), by_rf)
+            self.assertIn(("tls-groups", "nginx_blocks.conf"), by_rf)
+            self.assertEqual(by_rf[("tls-groups", "nginx_blocks.conf")]["severity"], "HIGH")
+            self.assertIn(("tls-groups-pq", "nginx_blocks.conf"), by_rf)
+
+    def test_baseline_detects_swapped_second_finding_same_count(self):
+        with tempfile.TemporaryDirectory() as d:
+            src = os.path.join(d, "app.py")
+            with open(src, "w", encoding="utf-8") as fh:
+                fh.write(
+                    "a = rsa.generate_private_key(65537, 2048)\n"
+                    "b = rsa.generate_private_key(65537, 2048)\n"
+                )
+            baseline = os.path.join(d, "baseline.json")
+            r1 = self._run(d, "--write-baseline", baseline, "--json")
+            self.assertEqual(r1.returncode, 0, r1.stderr)
+
+            with open(src, "w", encoding="utf-8") as fh:
+                fh.write(
+                    "a = rsa.generate_private_key(65537, 2048)\n"
+                    "b = rsa.generate_private_key(65537, 4096)\n"
+                )
+            r2 = self._run(d, "--baseline", baseline, "--json")
+            self.assertEqual(r2.returncode, 0, r2.stderr)
+            findings = json.loads(r2.stdout)["findings"]
+            self.assertEqual(len(findings), 1)
+            self.assertEqual(findings[0]["count"], 2)
+
+    def test_backup_upload_note_distinguishes_encryption_cue(self):
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, "plain.sh"), "w", encoding="utf-8") as fh:
+                fh.write("pg_dump db | zstd > dump.sql.zst\n")
+            with open(os.path.join(d, "enc.sh"), "w", encoding="utf-8") as fh:
+                fh.write("aws s3 cp dump.sql.zst s3://bucket/ --sse aws:kms\n")
+            r = self._run(d, "--json")
+            self.assertEqual(r.returncode, 0, r.stderr)
+            by_file = {f["file"]: f for f in json.loads(r.stdout)["findings"] if f["rule"] == "backup-upload"}
+            self.assertIn("no encryption cue detected", by_file["plain.sh"]["note"])
+            self.assertIn("encryption cue detected", by_file["enc.sh"]["note"])
+            self.assertNotIn("no encryption cue", by_file["enc.sh"]["note"])
+
 
 if __name__ == "__main__":
     unittest.main()
