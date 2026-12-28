@@ -15,6 +15,7 @@ if SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, SCRIPTS_DIR)
 
 import cbom  # noqa: E402
+import scan_repo  # noqa: E402
 
 
 class TestCBOM(unittest.TestCase):
@@ -134,6 +135,30 @@ class TestCBOM(unittest.TestCase):
             asset = [c for c in doc["components"] if c["type"] == "cryptographic-asset"][0]
             self.assertEqual(asset["cryptoProperties"]["algorithmProperties"]["primitive"], "signature")
             self.assertEqual(asset["name"], "ML-DSA-65")
+
+    def test_backup_upload_is_not_reported_as_an_algorithm(self):
+        doc = cbom.build_cbom(
+            [{
+                "rule": "backup-upload",
+                "category": "backup",
+                "severity": "INFO",
+                "confidence": "low",
+                "path_type": "src",
+                "file": "scripts/backup.sh",
+                "line": 3,
+                "snippet": "pg_dump app | aws s3 cp - s3://bucket/app.sql",
+            }],
+            SAMPLE_REPO,
+            1,
+        )
+        assets = [c for c in doc["components"] if c["type"] == "cryptographic-asset"]
+        self.assertEqual(len(assets), 1)
+        self.assertEqual(assets[0]["cryptoProperties"]["assetType"], "related-crypto-material")
+        self.assertNotIn("algorithmProperties", assets[0]["cryptoProperties"])
+
+    def test_every_scanner_rule_has_a_primitive_mapping(self):
+        rule_ids = {rule[0] for rule in scan_repo.RULES} | {"tls-groups-pq"}
+        self.assertEqual(sorted(rule_ids - set(cbom.PRIMITIVE_MAP)), [])
 
     def test_extracts_yarn_pnpm_pipfile_and_gemfile_locks(self):
         with tempfile.TemporaryDirectory() as d:

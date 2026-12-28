@@ -52,6 +52,7 @@ PRIMITIVE_MAP = {
     "crypto-libs": ("related-crypto-material", "other"),
     "pqc-present": ("algorithm", "kem"),
     "tls-groups-pq": ("protocol", "other"),
+    "backup-upload": ("related-crypto-material", "other"),
 }
 
 LOCKFILE_ECOSYSTEMS = {
