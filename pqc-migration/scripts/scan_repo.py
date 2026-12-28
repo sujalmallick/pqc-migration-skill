@@ -109,7 +109,7 @@ RULES = [
      "JWT/JOSE signature algorithm. Short-lived auth tokens: lower urgency. Keep the algorithm configurable.", None),
     ("rsa-sign", "signature", "MEDIUM",
      r"(SignPKCS1v15|VerifyPKCS1v15|SignPSS|VerifyPSS|\bpadding\.PSS\b|SHA\d+withRSA|SHA\d+withECDSA|createSign\(|createVerify\(|RSA_sign|rsa\.sign|rsa\.verify|\becdsa\.(?:Sign(?:ASN1)?|Verify(?:ASN1)?)\(|\bx509\.(?:(?:SHA(?:1|256|384|512)|MD5)WithRSA(?:PSS)?|ECDSAWithSHA(?:1|256|384|512)|DSAWithSHA(?:1|256)|PureEd25519)\b|\bed25519\.(?:Sign|Verify)\(|aws_lc_rs::signature::(?:EcdsaKeyPair|Ed25519KeyPair|RsaKeyPair)|ring::signature|"
-     r"Crypto\.Signature\.(?:pkcs1_15|pss)\b|from\s+Crypto\.Signature\s+import\s+(?:[^\n#]*,\s*)?(?:pkcs1_15|pss)\b|ssh-rsa(?!\s+AAAA)|ecdsa-sha2(?!-\S+\s+AAAA)(?!\s+AAAA))",
+     r"\.(?:sign|verify)\(\s*OpenSSL::Digest\b|Crypto\.Signature\.(?:pkcs1_15|pss)\b|from\s+Crypto\.Signature\s+import\s+(?:[^\n#]*,\s*)?(?:pkcs1_15|pss)\b|ssh-rsa(?!\s+AAAA)|ecdsa-sha2(?!-\S+\s+AAAA)(?!\s+AAAA))",
      "Classical asymmetric signing/verification. Long-lived signatures (code, firmware, documents) are higher priority.", None),
     ("codesign", "signature", "MEDIUM",
      r"(gpg\s+(?:--(?:sign|detach-sign|clearsign)|-s\b)|cosign\s+(?:sign|attest)\b|witness\s+run\b[^\n]*--signer-|signtool|jarsigner|codesign\s|minisign|openssl\s+dgst\s+-sign)",
@@ -215,7 +215,7 @@ _RULE_KEYWORDS = {
                  "withrsa", "withecdsa", "createsign(", "createverify(", "rsa_sign",
                  "rsa.sign", "rsa.verify", "ecdsa.", "x509.", "ed25519.",
                  "aws_lc_rs::signature", "ring::signature",
-                 "crypto.signature", "ssh-rsa", "ecdsa-sha2"),
+                 "crypto.signature", "openssl::digest", "ssh-rsa", "ecdsa-sha2"),
     "codesign": ("gpg", "cosign", "witness", "signtool", "jarsigner", "codesign", "minisign", "openssl"),
     "key-files": ("-----begin", "ssh-rsa aaaa", "ecdsa-sha2-nistp", "ssh-ed25519 aaaa"),
     "crypto-libs": ("crypto", "jwt", "jose", "jwk", "pgp", "gpg", "ssl", "tls", "rsa", "ecdsa",
