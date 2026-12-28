@@ -231,11 +231,18 @@ _RULE_KEYWORDS = {
                     "slhdsa", "sphincs", "liboqs", "oqs-provider", "crypto/hpke", "pqcrypto", "hqc"),
 }
 
+_CRED_KEYWORDS = (
+    r"SECRET_ACCESS_KEY|SECRET_KEY|STORAGE_KEY|ACCESS_KEY|"
+    r"SECRET|TOKEN|PASSWORD|PASSWD|DB_PASS|API_KEY|PRIVATE_KEY|AUTH_KEY"
+)
+
 _SECRET_PATTERNS = [
     (re.compile(r"\bBearer\s+[A-Za-z0-9._~+/=-]{8,}"), "Bearer [REDACTED]"),
+    # Redact URL userinfo passwords before pass=/key= so passwords containing '=' stay clean.
+    (re.compile(r"(\b[a-zA-Z][a-zA-Z0-9+.-]*://[^:/\s\"'`@#?]*:)[^/\s\"'`@#?]+(@)"), r"\1[REDACTED]\2"),
     (re.compile(r"(?i)\b(pass(?:phrase|out)?[\"']?\s*(?::(?!=)|=)\s*)(?:\"[^\"]*\"|'[^']*'|\S+)"), r"\1[REDACTED]"),
-    (re.compile(r"(?i)(\b[A-Z0-9_]*(?:SECRET|TOKEN|PASSWORD|PASSWD|DB_PASS|API_KEY|PRIVATE_KEY|AUTH_KEY)\b[\"']?\s*(?::(?!=)|=)\s*)(?:\"[^\"]*\"|'[^']*'|\S+)"), r"\1[REDACTED]"),
-    (re.compile(r"(?i)\b((?:pass(?:phrase|out)?|[A-Z0-9_]*(?:SECRET|TOKEN|PASSWORD|PASSWD|DB_PASS|API_KEY|PRIVATE_KEY|AUTH_KEY))\s*:=\s*)(?:\"[^\"]*\"|'[^']*')"), r"\1[REDACTED]"),
+    (re.compile(rf"(?i)(\b[A-Z0-9_]*(?:{_CRED_KEYWORDS})\b[\"']?\s*(?::(?!=)|=)\s*)(?:\"[^\"]*\"|'[^']*'|\S+)"), r"\1[REDACTED]"),
+    (re.compile(rf"(?i)\b((?:pass(?:phrase|out)?|[A-Z0-9_]*(?:{_CRED_KEYWORDS}))\s*:=\s*)(?:\"[^\"]*\"|'[^']*')"), r"\1[REDACTED]"),
     (re.compile(r"(-----BEGIN (?:RSA |EC |DSA |ED25519 |ENCRYPTED |OPENSSH )?PRIVATE KEY-----|-----BEGIN PGP PRIVATE KEY BLOCK-----).*"), r"\1 [content hidden]"),
     (re.compile(r"(ssh-(?:rsa|ed25519)|ecdsa-sha2-nistp\d+)\s+AAAA\S+"), r"\1 [content hidden]"),
 ]

@@ -66,8 +66,16 @@ def _strip_inline_comment(line):
     return line
 
 
+_CRED_KEYWORDS = (
+    r"SECRET_ACCESS_KEY|SECRET_KEY|STORAGE_KEY|ACCESS_KEY|"
+    r"SECRET|TOKEN|PASSWORD|PASSWD|DB_PASS|API_KEY|PRIVATE_KEY|AUTH_KEY"
+)
+
 _SECRET_LEAK_RXS = (
     ("bearer token", re.compile(r"\bBearer\s+(?!\[REDACTED\](?:[\s\"'`]|$))[A-Za-z0-9._~+/=-]{8,}")),
+    ("URL credentials", re.compile(
+        r"\b[a-zA-Z][a-zA-Z0-9+.-]*://[^:/\s\"'`@#?]*:(?!\[REDACTED\]@)[^/\s\"'`@#?]+@"
+    )),
     ("passphrase", re.compile(
         r"(?i)\bpass(?:phrase|out)?(?:[\"']?\s*(?::(?!=)|=)\s*(?!(?:[\"']\[REDACTED\][\"']|\[REDACTED\](?:[\s,;}\]]|$)))(?:\"[^\"]+\"|'[^']+'|\S+)"
         r"|\s*:=\s*(?!(?:[\"']\[REDACTED\][\"']|\[REDACTED\](?:[\s,;}\]]|$)))(?:\"[^\"]+\"|'[^']+'))"
@@ -75,7 +83,7 @@ _SECRET_LEAK_RXS = (
     (
         "credential assignment",
         re.compile(
-            r"(?i)\b[A-Z0-9_]*(?:SECRET|TOKEN|PASSWORD|PASSWD|DB_PASS|API_KEY|PRIVATE_KEY|AUTH_KEY)\b"
+            rf"(?i)\b[A-Z0-9_]*(?:{_CRED_KEYWORDS})\b"
             r"(?:[\"']?\s*(?::(?!=)|=)\s*(?!(?:[\"']\[REDACTED\][\"']|\[REDACTED\](?:[\s,;}\]]|$)))(?:\"[^\"]+\"|'[^']+'|\S+)"
             r"|\s*:=\s*(?!(?:[\"']\[REDACTED\][\"']|\[REDACTED\](?:[\s,;}\]]|$)))(?:\"[^\"]+\"|'[^']+'))"
         ),

@@ -715,6 +715,53 @@ class TestScannerCLI(unittest.TestCase):
             self.assertEqual(r.returncode, 0, r.stderr)
             self.assertIn("key-files", {f["rule"] for f in json.loads(r.stdout)["findings"]})
 
+    def test_redacts_cloud_keys_and_url_credentials(self):
+        import scan_repo
+        cases = (
+            (
+                "export AWS_SECRET_ACCESS_KEY=wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
+                "export AWS_SECRET_ACCESS_KEY=[REDACTED]",
+            ),
+            ("AZURE_STORAGE_KEY=abc123def456==", "AZURE_STORAGE_KEY=[REDACTED]"),
+            ('{"aws_secret_access_key": "wJalrSecret"}', '{"aws_secret_access_key": [REDACTED]}'),
+            ('secret_access_key := "wJalrSecret"', "secret_access_key := [REDACTED]"),
+            ("MY_ACCESS_KEY=abc123", "MY_ACCESS_KEY=[REDACTED]"),
+            ("APP_SECRET_KEY=xyz789", "APP_SECRET_KEY=[REDACTED]"),
+            (
+                "DATABASE_URL=postgres://user:supersecret@db.local/app",
+                "DATABASE_URL=postgres://user:[REDACTED]@db.local/app",
+            ),
+            (
+                "https://user:pass123@example.com/repo.git",
+                "https://user:[REDACTED]@example.com/repo.git",
+            ),
+            (
+                "redis://:mysecret@cache.internal:6379/0",
+                "redis://:[REDACTED]@cache.internal:6379/0",
+            ),
+            (
+                "postgres://user:pass=with=eq@db.local/app",
+                "postgres://user:[REDACTED]@db.local/app",
+            ),
+        )
+        for raw, expected in cases:
+            with self.subTest(raw=raw):
+                self.assertEqual(scan_repo.redact_secrets(raw), expected)
+
+        unchanged = (
+            'token := req.Header.Get("Authorization")',
+            'access_key := os.Getenv("AWS_ACCESS_KEY")',
+            "AWS_ACCESS_KEY_ID=AKIAIOSFODNN7EXAMPLE",
+            "https://git@github.com/org/repo.git",
+            "https://example.com/user:name@domain",
+            "http://localhost:8080/foo@bar",
+            "mailto:user@example.com",
+            "postgres://user:[REDACTED]@db.local/app",
+        )
+        for line in unchanged:
+            with self.subTest(unchanged=line):
+                self.assertEqual(scan_repo.redact_secrets(line), line)
+
     def test_pqcignore_symlink_and_size_rejected(self):
         import scan_repo
         with tempfile.TemporaryDirectory() as d, tempfile.TemporaryDirectory() as outside:

@@ -176,6 +176,39 @@ class TestCheckReport(unittest.TestCase):
         )
         self.assertEqual(check_report.validate_report(body_line_chat), [])
 
+    def test_cloud_keys_and_url_credentials_detected(self):
+        for bad, expected_label in (
+            ("export AWS_SECRET_ACCESS_KEY=wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY", "credential assignment"),
+            ("AZURE_STORAGE_KEY=abc123def456==", "credential assignment"),
+            ('{"aws_secret_access_key": "wJalrSecret"}', "credential assignment"),
+            ('secret_access_key := "wJalrSecret"', "credential assignment"),
+            ("MY_ACCESS_KEY=abc123", "credential assignment"),
+            ("APP_SECRET_KEY=xyz789", "credential assignment"),
+            ("DATABASE_URL=postgres://user:supersecret@db.local/app", "URL credentials"),
+            ("https://user:pass123@example.com/repo.git", "URL credentials"),
+            ("redis://:mysecret@cache.internal:6379/0", "URL credentials"),
+            ("postgres://user:[REDACTED]tail@db.local/app", "URL credentials"),
+        ):
+            with self.subTest(bad=bad):
+                errs = "\n".join(e for e in check_report.validate_full_report(bad) if "secret" in e)
+                self.assertIn(expected_label, errs)
+
+        for ok in (
+            "export AWS_SECRET_ACCESS_KEY=[REDACTED]",
+            'AZURE_STORAGE_KEY="[REDACTED]"',
+            "DATABASE_URL=postgres://user:[REDACTED]@db.local/app",
+            "https://user:[REDACTED]@example.com/repo.git",
+            "https://git@github.com/org/repo.git",
+            "https://example.com/user:name@domain",
+            "http://localhost:8080/foo@bar",
+            "mailto:user@example.com",
+            "AWS_ACCESS_KEY_ID=AKIAIOSFODNN7EXAMPLE",
+            'token := req.Header.Get("Authorization")',
+        ):
+            with self.subTest(ok=ok):
+                secret_errs = [e for e in check_report.validate_full_report(ok) if "secret" in e]
+                self.assertEqual(secret_errs, [], f"unexpected secret errors for {ok!r}: {secret_errs}")
+
 
 if __name__ == "__main__":
     unittest.main()
