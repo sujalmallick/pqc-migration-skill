@@ -1,5 +1,8 @@
 name: "PQC Migration Scanner"
 description: "Scan a repository for quantum-vulnerable cryptography and optionally emit SARIF 2.1.0."
+branding:
+  icon: "shield"
+  color: "blue"
 inputs:
   path:
     description: "Repository path to scan"

@@ -13,7 +13,7 @@
   - Fixed Go `token :=` redaction corruption, `key-files` double-slice redaction, structured `package.json`/`Cargo.toml` parsing, and `.t` test classification (`#292`).
 - **CBOM, graph, recall & multi-output (`cbom.py`, `graph.py`, `ast_python.py`, `scan_repo.py`)**:
   - Added `yarn.lock`, `pnpm-lock.yaml`, `Pipfile.lock`, and `Gemfile.lock` parsers (`#306`), CycloneDX 1.6 schema compliance (`0` invalid `algorithmProperties`), `ML-DSA` signature primitive split, anchored `PQC_READY_PKGS`, `go.sum` and `purl` dedup, and symlink `commonpath` guards (`#293`).
-  - Added simultaneous `--json-out`, `--cbom-out`, `--graph-out`, `--sarif-out`, capped `skipped_files`, and `skill_version` (`0.1.0-beta.6`) metadata (`#295`, `#296`).
+  - Added simultaneous `--json-out`, `--cbom-out`, `--graph-out`, `--sarif-out`, capped `skipped_files`, and `skill_version` (`1.0.0`) metadata (`#295`, `#296`).
   - Added recall for `aws_lc_rs`, `ring`, `pki.Generate*`, `jose`, numeric WebAuthn COSE IDs, `backup-upload` (including cloud SDKs), and Python `Ed25519`/`Ed448`/`X25519`/`X448` `PrivateKey.generate()`.
 - **Security & tooling**:
   - Eliminated shell injection in `action.yml` and blocked CGNAT (`100.64.0.0/10`) in `check_tls.py` (`#303`).
@@ -61,7 +61,7 @@ Run `python pqc-migration/scripts/install_commands.py --agent <name> --dest <pro
 For **Claude.ai**, enable **Code execution and file creation** under **Settings > Capabilities**, upload `pqc-migration-claude-ai.skill` under **Settings > Capabilities > Skills**, and toggle the skill on.
 
 ## Verification Status
-- **CI result**: GitHub Actions `Check` (`check.yml`) passing (`check (ubuntu-latest, 3.12)`, `check (ubuntu-22.04, 3.8)`, `check (windows-latest, 3.12)`, `check-macos`, `pr-guards`). Local `python tools/check.py --ci` `PASSED (8/8 stages)` (`124` unittest tests, `185 PASS, 3 SKIP` on Windows); WSL `selftest.py` (`0 FAIL, 0 SKIP` with OpenSSL 3.5.0).
+- **CI result**: GitHub Actions `Check` (`check.yml`) passing (`check (ubuntu-latest, 3.12)`, `check (ubuntu-22.04, 3.8)`, `check (windows-latest, 3.12)`, `check-macos`, `pr-guards`). On `develop`, `unittest` runs `138` tests (one live TLS test skipped without `PQC_LIVE=1` + OpenSSL 3.5+); `selftest.py` reports `187 PASS, 2 SKIP` on Windows with `pqc-migration-claude-ai.skill` built (`3 SKIP` without it); WSL `selftest.py` passes (`0 FAIL, 0 SKIP` with OpenSSL 3.5.0).
 - **Claude.ai upload result**: `NOT TESTED` (pending manual upload of `pqc-migration-claude-ai.skill`; CI builds and validates its package layout).
 - **Prompt & slash-command test result**: `20/20` on the 20-prompt trigger router (`10/10` true positives, `10/10` true negatives) and `3/3` with `(verify)` vs `0/3` without on blind version-support trap prompts; Antigravity live-tested end-to-end on Windows (`/pqc-migration`, `/pqc-scan`, `/pqc-tls <host>`, `/pqc-expand` via `~/.gemini/config/skills/pqc-migration/`); Claude.ai web UI hand-test `NOT TESTED`.
 
@@ -79,4 +79,5 @@ For **Claude.ai**, enable **Code execution and file creation** under **Settings 
 - **Slash commands docs-verified (live-tested subset matches `README.md`)**: Claude Code (live-tested on 805-file repo, `#254`), Antigravity (`/pqc-migration`, `/pqc-scan`, `/pqc-tls <host>`, `/pqc-expand` on Windows), Codex CLI (`$pqc-migration`, `#255`), and GitHub Copilot (VS Code project path, `#256`) have been live-tested end-to-end; Gemini CLI (`/pqc:scan`), Cursor, Windsurf, Cline, Roo Code, and OpenCode remain docs-verified only (not live-invoked); Claude.ai `.skill` upload has not been live-tested in an authenticated session.
 - **`age` scanner precision below target**: On `FiloSottile/age`, `src` precision is `9/13 = 69.2%` against the `80%` target (miss).
 - **Primary actionability benchmark scope**: Covers 3 repos (`node-express-boilerplate`, `django-oauth-toolkit`, `FiloSottile/age`), `n=2` per condition; Condition `A` actionability (`~2.33`) is estimated from Stage 1.5.
-- **Windows skips live handshake tests**: `selftest.py` skips the 4 live OpenSSL `s_server` PQ handshake tests on Windows when local `openssl` is `< 3.5.0`.
+- **Early-release status (`v1.0.0`)**: Consistent with `README.md` and `SECURITY.md`, treat `v1.0.0` as an early release until Stage 4 fresh-repo blind validation is completed.
+- **Windows skips live handshake tests**: `selftest.py` has 1 skip block (`selftest.py:420`) for live OpenSSL `s_server` PQ handshake tests when local `openssl` is `< 3.5.0`. On Windows, symlink (`selftest.py:238`) and unbuilt Claude.ai package (`selftest.py:631`) checks can also skip, yielding `2–3 SKIP` total.

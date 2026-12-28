@@ -5,8 +5,9 @@
   <p>A zero-dependency Python 3.8+ Agent Skill that scans repositories for quantum-vulnerable cryptography (RSA, ECDSA, ECDH, DH, Ed25519), probes live TLS 1.3 endpoints for hybrid <code>X25519MLKEM768</code>, and generates prioritized NIST FIPS 203/204/205 (<code>ML-KEM</code>, <code>ML-DSA</code>, <code>SLH-DSA</code>) migration plans.</p>
   <p>
     <a href="https://github.com/sujalmallick/pqc-migration-skill"><img src="https://img.shields.io/badge/Python-3.8%2B%20(stdlib%20only)-3776AB?logo=python&logoColor=white" alt="Python 3.8+" /></a>
+    <a href="https://github.com/sujalmallick/pqc-migration-skill/actions/workflows/check.yml"><img src="https://github.com/sujalmallick/pqc-migration-skill/actions/workflows/check.yml/badge.svg" alt="CI Status" /></a>
+    <a href="https://github.com/sujalmallick/pqc-migration-skill/releases/latest"><img src="https://img.shields.io/github/v/release/sujalmallick/pqc-migration-skill?color=22C55E" alt="Latest Release" /></a>
     <a href="pqc-migration/SKILL.md"><img src="https://img.shields.io/badge/Agent%20Skills-Spec%20%2B%20Slash%20Commands-818CF8" alt="Agent Skills Spec and Slash Commands" /></a>
-    <a href="pqc-migration/scripts/selftest.py"><img src="https://img.shields.io/badge/Self--Tests-Passing-22C55E" alt="Self-Tests" /></a>
     <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue" alt="MIT License" /></a>
   </p>
 </div>
@@ -21,15 +22,6 @@ Generic coding agents asked to audit a repository for post-quantum readiness oft
 3. **Overclaim** ("quantum-safe") when only TLS key exchange is hybrid (`X25519MLKEM768`) while certificates remain RSA/ECDSA.
 
 `pqc-migration` provides a heuristic regex repo scanner, a live `openssl` TLS probe, strict anti-overclaiming rules, and concrete server/code replacement recipes.
-
-The ECC key inventory includes PyCryptodome's `Crypto.PublicKey.ECC` module
-and `from Crypto.PublicKey import ECC` imports. A bare `ECC.generate()` from
-an unrelated module does not identify a cryptographic dependency.
-
-The `dsa-keygen` rule flags DSA key or parameter generation in Python, Java,
-.NET, Node.js, and OpenSSL commands. For `openssl dsaparam`, it requires a literal
-parameter size or `-genkey`. It reports source and infrastructure matches as
-`MEDIUM`, with the scanner's usual downweighting for comments and docs.
 
 ---
 
@@ -77,6 +69,25 @@ _Heuristic scan: review each hit in context before acting._
 2. **`app.go` (`MEDIUM` — Inventory):** Classical RSA key generation is inventoried without blocking symmetric `AES-256-GCM` code (which is cleanly skipped).
 3. **`jwt.js` (`MEDIUM` — Stay agile):** Short-lived `RS256` JWT signing is separated from urgent confidentiality fixes so you keep algorithms configurable instead of chasing false alarms.
 4. **Live verification:** After updating Nginx, `python pqc-migration/scripts/check_tls.py https://your-host:443` verifies whether `X25519MLKEM768` is actually negotiated on the wire.
+
+**Visual dependency graph (`scan_repo.py tests/fixtures/sample_repo --graph --graph-format mermaid`):**
+
+```mermaid
+flowchart LR
+    file_app_go_abb76142["app.go"]
+    file_jwt_js_f6181182["jwt.js"]
+    file_nginx_conf_aeec09c3["nginx.conf"]
+    rule_jwt_sig_4defc264["jwt-sig"]
+    rule_kex_ecdh_1fe9071e["kex-ecdh"]
+    rule_rsa_keygen_65e07557["rsa-keygen"]
+    rule_tls_groups_efd33ff2["tls-groups"]
+    rule_tls_protocols_512b65b2["tls-protocols"]
+    file_app_go_abb76142 -->|"PLAN LATER (65)"| rule_rsa_keygen_65e07557
+    file_jwt_js_f6181182 -->|"KEEP FLEXIBLE (65)"| rule_jwt_sig_4defc264
+    file_nginx_conf_aeec09c3 -->|"DO NOW (100)"| rule_kex_ecdh_1fe9071e
+    file_nginx_conf_aeec09c3 -->|"DO NOW (100)"| rule_tls_groups_efd33ff2
+    file_nginx_conf_aeec09c3 -->|"DO NOW (100)"| rule_tls_protocols_512b65b2
+```
 
 ---
 
@@ -140,11 +151,27 @@ python pqc-migration/scripts/check_tls.py https://[::1]:443 --allow-private
 
 > **Note for `v1.0.0` users:** Do **not** gate CI merges on `--baseline` or `--diff` until `v1.0.1` ships (fixes for subdirectory `--diff` and per-finding `--baseline` fingerprinting are on `develop` in `#347` and follow-up PRs).
 
-The scanner's `--json` and `--full` output modes are mutually exclusive. `--max-per-rule N` requires `--full` and a positive `N`; repeat `--exclude GLOB` to skip paths (a leading `./` is accepted). It skips common generated caches (`.pytest_cache`, `.mypy_cache`, `.ruff_cache`) and lockfiles such as `uv.lock`. The `--cbom` and `--graph` lockfile inventories use the same default directory exclusions. Old-runtime findings include Node.js 6–20, Go 1.0–1.23, Ruby 2, and PHP 7 container image tags.
+The scanner's stdout output modes (`--json`, `--full`, `--sarif`, `--cbom`, `--graph`) are mutually exclusive; file outputs (`--json-out`, `--cbom-out`, `--graph-out`, `--sarif-out`) can be combined in a single scan pass. `--max-per-rule N` requires `--full` and a positive `N`; repeat `--exclude GLOB` to skip paths (a leading `./` is accepted). It skips common generated caches (`.pytest_cache`, `.mypy_cache`, `.ruff_cache`) and lockfiles such as `uv.lock`. The `--cbom` and `--graph` lockfile inventories use the same default directory exclusions. Old-runtime findings include Node.js 6–20, Go 1.0–1.23, Ruby 2, and PHP 7 container image tags.
 
 IPv6 targets must be bracketed, for example `[::1]` or `https://[::1]:443`. Bare IPv6 targets return a usage error with a bracketing hint.
 
 TLS connection/DNS errors, timeouts and other inconclusive probes report `ERROR`; retry after checking the endpoint and network. `NO_TLS13` requires an explicit OpenSSL protocol-version rejection from the default TLS 1.3 probe. Both outcomes retain a nonzero CLI exit status.
+
+### 4. Use as a GitHub Action (CI / SARIF)
+
+Drop the composite action into a workflow to scan on every push or pull request and upload SARIF 2.1.0 to GitHub Code Scanning:
+
+```yaml
+- uses: actions/checkout@v4  # pin to a full commit SHA in production
+- uses: sujalmallick/pqc-migration-skill@v1.0.0  # pin to a full commit SHA in production
+  with:
+    path: "."
+    fail-on: "HIGH"
+    sarif-file: "pqc.sarif"
+    # On untrusted PRs, point ignore-file at a trusted policy outside the PR checkout
+```
+
+> Wait for `v1.0.1` before gating merges on `baseline` or `diff` inputs (fixes are on `develop`).
 
 ---
 
@@ -179,7 +206,7 @@ Claude Code, Antigravity (`/pqc-migration`, `/pqc-scan`, `/pqc-tls`, `/pqc-expan
 | **V1-file** (`pqc-report-full.md`) | **78.8%** (`26/33`) / **81.8%** (`27/33`) | **85.4%** (`41/48`) / **87.5%** (`42/48`) | 0 | 4.00 | 144.3 |
 | **V1-chat** (default summary) | **75.8%** (`25/33`) / **75.8%** (`25/33`) | **83.3%** (`40/48`) / **83.3%** (`40/48`) | 0 | 4.00 | 25.7 |
 
-- **5-point stability rule (`V1-chat` vs `C`, `n=3`):** `V1-chat` scores `25/33` (`75.8%`, both evaluators) vs `C` `27/33` (`81.8%`, both evaluators) = **`-6.1` percentage points** in-scope (`-4.2` pts All-GT: `40/48` vs `42/48`). Because `V1-chat` exceeds the 5-point in-scope threshold, `pqc-migration` **remains beta**. `V1-file` (`pqc-report-full.md`) spans `26–27/33` in-scope and `41–42/48` All-GT.
+- **5-point stability rule (`V1-chat` vs `C`, `n=3`):** `V1-chat` scores `25/33` (`75.8%`, both evaluators) vs `C` `27/33` (`81.8%`, both evaluators) = **`-6.1` percentage points** in-scope (`-4.2` pts All-GT: `40/48` vs `42/48`). Because `V1-chat` exceeded the 5-point in-scope threshold on that prior benchmark, `v1.0.0` should be treated as an **early release** until **Stage 4** fresh-repo blind validation is completed. `V1-file` (`pqc-report-full.md`) spans `26–27/33` in-scope and `41–42/48` All-GT.
 - **Step C trigger & `(verify)` trap checks (post-`3d927d4`):** `20/20` on the 20-prompt trigger router (`10/10` true positives including informal PQC readiness queries, `10/10` true negatives); `3/3` with the `(verify)` rule vs `0/3` without it on blind version-support trap prompts.
 - **Stage 2 caveats:**
   - GT #3 (witness cosigning keys) on `traefik-helm` was missed in all 3 `V1new` runs despite the 9-category checklist.
