@@ -8,8 +8,8 @@
     <a href="https://github.com/sujalmallick/pqc-migration-skill/actions/workflows/check.yml"><img src="https://github.com/sujalmallick/pqc-migration-skill/actions/workflows/check.yml/badge.svg" alt="CI Status" /></a>
     <a href="https://pypi.org/project/pqc-migration-skill/"><img src="https://img.shields.io/pypi/v/pqc-migration-skill?color=3776AB&logo=pypi&logoColor=white" alt="PyPI Version" /></a>
     <a href="https://github.com/sujalmallick/pqc-migration-skill/releases/latest"><img src="https://img.shields.io/github/v/release/sujalmallick/pqc-migration-skill?color=22C55E" alt="Latest Release" /></a>
-    <a href="pqc-migration/SKILL.md"><img src="https://img.shields.io/badge/Agent%20Skills-Spec%20%2B%20Slash%20Commands-818CF8" alt="Agent Skills Spec and Slash Commands" /></a>
-    <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue" alt="MIT License" /></a>
+    <a href="https://github.com/sujalmallick/pqc-migration-skill/blob/main/pqc-migration/SKILL.md"><img src="https://img.shields.io/badge/Agent%20Skills-Spec%20%2B%20Slash%20Commands-818CF8" alt="Agent Skills Spec and Slash Commands" /></a>
+    <a href="https://github.com/sujalmallick/pqc-migration-skill/blob/main/LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue" alt="MIT License" /></a>
   </p>
 </div>
 
