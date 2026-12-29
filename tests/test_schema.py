@@ -29,6 +29,7 @@ class TestSchema(unittest.TestCase):
             "severity": str,
             "confidence": str,
             "path_type": str,
+            "config_source": str,
             "file": str,
             "line": int,
             "lines": list,
@@ -40,6 +41,7 @@ class TestSchema(unittest.TestCase):
             for key, typ in required_types.items():
                 self.assertIn(key, item)
                 self.assertIsInstance(item[key], typ, f"{key} should be {typ}")
+            self.assertIn(item["config_source"], ("config", "hardcoded", "unknown"))
             self.assertTrue(all(isinstance(ln, int) for ln in item["lines"]))
 
     def test_sarif_schema_contract(self):

@@ -253,6 +253,39 @@ _SECRET_PATTERNS = [
 ]
 
 
+_CONFIG_EXTS = (
+    ".conf", ".cfg", ".ini", ".yaml", ".yml", ".toml", ".json",
+    ".tf", ".tfvars", ".hcl", ".properties", ".xml", ".env",
+)
+_CONFIG_BASENAMES = ("dockerfile", "nginx.conf", "caddyfile", "haproxy.cfg", "sshd_config", "ssh_config")
+# Rules where an env/config lookup can swap the algorithm or protocol itself (not just key size).
+_CONFIG_SWAPPABLE_RULES = {
+    "tls-protocols", "tls-groups", "tls-policy", "jwt-sig", "kex-ecdh", "rsa-encrypt", "rsa-sign",
+}
+_FIXED_ALG_KEYGEN_RULES = {"rsa-keygen", "ecc-keygen", "dsa-keygen"}
+_CONFIG_READ_RX = re.compile(
+    r"(?i)\b(?:os\.getenv|os\.environ|process\.env|System\.getenv|"  # allowlist: regex matching scanned source text, not reading env
+    r"Environment\.GetEnvironmentVariable|viper\.|env::var|ENV\[|"
+    r"flag\.String|config\.get|settings\.|getenv\s*\()"
+)
+_HARDCODED_ALG_RX = re.compile(
+    r"(?i)(?:[\"'](?:RS|PS|ES)(?:256|384|512)[\"']|"
+    r"[\"'](?:EdDSA|X25519|P-256|P-384|P-521|RSA|ECDSA|ED25519|DSA|TLSv1(?:\.[0-3])?)[\"']|"
+    r"\belliptic\.P(?:256|384|521)\s*\(|"
+    r"\bcurve25519\.X25519\s*\(|"
+    r"\btls\.VersionTLS1[0-3]\b|"
+    r"\b(?:SSL_)?OP_NO_TLSv1_[0-3]\b|"
+    r"\bTLSv1_[0-3]\b|"
+    r"\bProtocol::Tlsv1[0-3]\b|"
+    r"\bSECP(?:256|384|521)R1\b|"
+    r"\b(?:RSAES_OAEP|PKCS1v15|PKCS1_v1_5)\b|"
+    r"\bGenerateKey\s*\([^,]+,\s*[^)]+\)|"
+    r"\bgenerate_private_key\s*\(|"
+    r"\bopenssl\s+(?:genrsa|gendsa|dsaparam|genpkey)\b|"
+    r"\bssh-keygen\b[^\n]*-t\s+(?:rsa|ecdsa|dsa|ed25519)\b)"
+)
+
+
 def redact_secrets(text: str) -> str:
     """Redact common credentials and inline private-key material from a snippet."""
     for rx, repl in _SECRET_PATTERNS:
@@ -672,6 +705,27 @@ def _strip_comment_text(line):
     return "".join(out)
 
 
+def classify_config_source(rel: str, snippet: str, rule: str = "") -> str:
+    """Best-effort single-line heuristic: 'config', 'hardcoded', or 'unknown' (never guess)."""
+    low_rel = rel.replace("\\", "/").lower()
+    base = os.path.basename(low_rel)
+    if rule == "crypto-libs" or any(fnmatch.fnmatch(base, pat.lower()) for pat in MANIFESTS):
+        return "unknown"
+    code = _strip_comment_text(snippet)
+    if rule in _CONFIG_SWAPPABLE_RULES or not rule:
+        if _CONFIG_READ_RX.search(code):
+            return "config"
+    if base in _CONFIG_BASENAMES or base.startswith("dockerfile.") or any(low_rel.endswith(ext) for ext in _CONFIG_EXTS):
+        return "config"
+    if low_rel.endswith(DOC_EXTS):
+        return "unknown"
+    if rule in _FIXED_ALG_KEYGEN_RULES and _HARDCODED_ALG_RX.search(code):
+        return "hardcoded"
+    if _HARDCODED_ALG_RX.search(code):
+        return "hardcoded"
+    return "unknown"
+
+
 _QUOTED_STR_RX = re.compile(r'"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'')
 
 
@@ -891,6 +945,7 @@ def scan(root, excludes, pqcignore_rules=None, pqcignore_hits=None, long_line_sk
                             "severity": cur_sev,
                             "confidence": confidence,
                             "path_type": path_type,
+                            "config_source": classify_config_source(rel, snippet, cur_rid),
                             "file": rel.replace("\\", "/"),
                             "line": lineno,
                             "lines": [lineno],
@@ -906,6 +961,7 @@ def scan(root, excludes, pqcignore_rules=None, pqcignore_hits=None, long_line_sk
                         if _should_upgrade_finding(deduped[key], confidence, cur_sev):
                             deduped[key]["confidence"] = confidence
                             deduped[key]["severity"] = cur_sev
+                            deduped[key]["config_source"] = classify_config_source(rel, snippet, cur_rid)
                             deduped[key]["line"] = lineno
                             deduped[key]["snippet"] = snippet[:140]
                             deduped[key]["note"] = cur_note
@@ -940,6 +996,7 @@ def scan(root, excludes, pqcignore_rules=None, pqcignore_hits=None, long_line_sk
                         "severity": cur_sev,
                         "confidence": confidence,
                         "path_type": path_type,
+                        "config_source": classify_config_source(rel, snippet, ast_rid),
                         "file": rel.replace("\\", "/"),
                         "line": ast_lineno,
                         "lines": [ast_lineno],
@@ -957,6 +1014,7 @@ def scan(root, excludes, pqcignore_rules=None, pqcignore_hits=None, long_line_sk
                     if _should_upgrade_finding(deduped[key], confidence, cur_sev):
                         deduped[key]["confidence"] = confidence
                         deduped[key]["severity"] = cur_sev
+                        deduped[key]["config_source"] = classify_config_source(rel, snippet, ast_rid)
                         deduped[key]["line"] = ast_lineno
                         deduped[key]["snippet"] = snippet[:140]
                         deduped[key]["note"] = cur_note
@@ -1077,7 +1135,7 @@ def render_markdown(findings, files_scanned, max_per_rule, pqcignore_hits=None, 
             lines_list = it.get("lines") or [it["line"]]
             loc = f"{it['file']}:{','.join(str(x) for x in lines_list)}"
             cnt = f" (x{it['count']})" if it.get("count", 1) > 1 else ""
-            out.append(f"- `{loc}` [{it['confidence']}/{it['path_type']}]{cnt}: {inline_code(it['snippet'])}")
+            out.append(f"- `{loc}` [{it['confidence']}/{it['path_type']}/{it.get('config_source', 'unknown')}]{cnt}: {inline_code(it['snippet'])}")
         if max_per_rule is not None and len(items) > max_per_rule:
             out.append(f"- ... and {len(items) - max_per_rule} more (use --full or --json for all)")
         out.append("")

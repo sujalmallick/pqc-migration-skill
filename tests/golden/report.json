@@ -8,6 +8,7 @@
       "severity": "HIGH",
       "confidence": "high",
       "path_type": "infra",
+      "config_source": "config",
       "file": "nginx.conf",
       "line": 2,
       "lines": [
@@ -23,6 +24,7 @@
       "severity": "HIGH",
       "confidence": "high",
       "path_type": "infra",
+      "config_source": "config",
       "file": "nginx.conf",
       "line": 2,
       "lines": [
@@ -38,6 +40,7 @@
       "severity": "HIGH",
       "confidence": "high",
       "path_type": "infra",
+      "config_source": "config",
       "file": "nginx.conf",
       "line": 1,
       "lines": [
@@ -53,6 +56,7 @@
       "severity": "MEDIUM",
       "confidence": "high",
       "path_type": "src",
+      "config_source": "hardcoded",
       "file": "jwt.js",
       "line": 1,
       "lines": [
@@ -68,6 +72,7 @@
       "severity": "MEDIUM",
       "confidence": "high",
       "path_type": "src",
+      "config_source": "hardcoded",
       "file": "app.go",
       "line": 3,
       "lines": [

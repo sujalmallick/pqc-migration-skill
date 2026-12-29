@@ -9,10 +9,18 @@ Load this file only at Step 4 (*Deliver the plan*). Write `pqc-report-full.md` o
 
 ## Findings
 
-- `<file:line>` [<confidence>/<path_type>]: `<redacted snippet>`
+- `<file:line>` [<confidence>/<path_type>/<config_source>]: `<redacted snippet>`
+  - `config_source`: best-effort single-line heuristic — `config` (infra/config file or env-driven algorithm), `hardcoded` (literal algorithm in code), or `unknown` (dependency manifests or cross-line code; verify app code in context)
   - Current algorithm/config and exposure path (public internet vs. same-region internal)
   - Recommended replacement (minimum version/config, or `(verify)`)
-  - Minimal diff / verification command
+  - Minimal diff / verification command (reload + probe for `config`; test/release + probe for `hardcoded`)
+
+## Observed Negotiated TLS Groups (from Server Logs)
+
+A single `check_tls.py` probe proves **server capability** with that PQ-capable client only; clients that do not offer hybrid PQ groups still negotiate classical key exchange. Record real traffic distribution here when logs are available (otherwise list under `NOT CHECKED:`):
+
+- Source log: `<Nginx $ssl_curve / Envoy / HAProxy / Cloudflare / none provided>`
+- Observed group share: `<e.g., X25519MLKEM768: 82%, X25519: 18%, unknown (no logs)>`
 
 ## Backup Key Handling & Disaster Recovery (if backups exist)
 
@@ -23,9 +31,9 @@ Load this file only at Step 4 (*Deliver the plan*). Write `pqc-report-full.md` o
 
 ## Action Plan
 
-| Item | Owner | Effort | Done criteria | Regression check |
-| :--- | :--- | :--- | :--- | :--- |
-| <fix> | <team or TBD> | S / M / L | <observable verification> | <CI or monitoring check> |
+| Item | Change Type | Owner | Effort | Done criteria | Regression check |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| <fix> | config / code / unknown | <team or TBD> | S / M / L | <observable verification> | <CI or monitoring check> |
 ```
 
 ## Self-Check (when running inside this repo)

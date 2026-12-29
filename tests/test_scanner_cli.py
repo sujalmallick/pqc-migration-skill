@@ -798,6 +798,44 @@ class TestScannerCLI(unittest.TestCase):
             with self.subTest(unchanged=line):
                 self.assertEqual(scan_repo.redact_secrets(line), line)
 
+    def test_classify_config_source_and_json_field(self):
+        import scan_repo
+        cases = (
+            ("nginx.conf", "ssl_ecdh_curve X25519:P-256;", "tls-groups", "config"),
+            ("deploy/values.yaml", "tls: TLSv1.2", "tls-protocols", "config"),
+            ("Dockerfile", "FROM node:18-alpine", "old-runtime", "config"),
+            ("src/jwt.js", 'const alg = process.env.JWT_ALG || "RS256";', "jwt-sig", "config"),
+            ("src/auth.py", 'alg = os.getenv("JWT_ALG")', "jwt-sig", "config"),
+            ("src/cfg.go", 'curve := viper.GetString("tls.curve")', "tls-groups", "config"),
+            ("src/jwt.js", 'jwt.sign(payload, key, { algorithm: "RS256" })', "jwt-sig", "hardcoded"),
+            ("src/app.go", "k, _ := rsa.GenerateKey(rand.Reader, 2048)", "rsa-keygen", "hardcoded"),
+            ("agessh/agessh.go", "ourPublicKey, err := curve25519.X25519(ephemeral, curve25519.Basepoint)", "kex-ecdh", "hardcoded"),
+            ("src/tls.go", "MinVersion: tls.VersionTLS12, // overridable via env", "tls-protocols", "hardcoded"),
+            ("src/kex.py", "k = rsa.generate_private_key(65537, settings.KEY_SIZE)", "rsa-keygen", "hardcoded"),
+            ("scripts/gen.sh", "openssl genrsa -out key.pem 2048", "rsa-keygen", "hardcoded"),
+            ("package.json", '"jsonwebtoken": "^9.0.0"', "crypto-libs", "unknown"),
+            ("Cargo.toml", 'ring = "0.17"', "crypto-libs", "unknown"),
+            ("src/kex.py", "kex = configured_group()", "kex-ecdh", "unknown"),
+            ("README.md", 'Example: jwt.sign(payload, key, { algorithm: "RS256" })', "jwt-sig", "unknown"),
+        )
+        for rel, snippet, rule, expected in cases:
+            with self.subTest(rel=rel, rule=rule, snippet=snippet):
+                self.assertEqual(scan_repo.classify_config_source(rel, snippet, rule), expected)
+
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, "nginx.conf"), "w", encoding="utf-8") as fh:
+                fh.write("ssl_ecdh_curve X25519:P-256;\n")
+            with open(os.path.join(d, "app.go"), "w", encoding="utf-8") as fh:
+                fh.write("package main\nfunc main() { rsa.GenerateKey(nil, 2048) }\n")
+            with open(os.path.join(d, "env.py"), "w", encoding="utf-8") as fh:
+                fh.write('import os\nalg = os.getenv("JWT_ALG") or "RS256"\n')
+            r = self._run(d, "--json")
+            self.assertEqual(r.returncode, 0, r.stderr)
+            by_file = {f["file"]: f["config_source"] for f in json.loads(r.stdout)["findings"]}
+            self.assertEqual(by_file["nginx.conf"], "config")
+            self.assertEqual(by_file["app.go"], "hardcoded")
+            self.assertEqual(by_file["env.py"], "config")
+
     def test_pqcignore_symlink_and_size_rejected(self):
         import scan_repo
         with tempfile.TemporaryDirectory() as d, tempfile.TemporaryDirectory() as outside:

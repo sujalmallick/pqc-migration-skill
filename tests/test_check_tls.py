@@ -37,15 +37,16 @@ class TestCheckTLS(unittest.TestCase):
                     return check_tls.check("example.com", 443)
 
     def test_verdict_matrix(self):
-        self.assertEqual(self._mock_check((3, 5, 0), [(0, PQ_OUT)])["verdict"], "PQ_KEY_EXCHANGE_OK")
+        pq_res = self._mock_check((3, 5, 0), [(0, PQ_OUT)])
+        self.assertEqual(pq_res["verdict"], "PQ_KEY_EXCHANGE_OK")
+        self.assertTrue(any("server capability" in n and "$ssl_curve" in n for n in pq_res["notes"]))
         self.assertEqual(
             self._mock_check((3, 5, 0), [(1, "rejected"), (0, CLASSICAL_OUT)])["verdict"],
             "CLASSICAL_ONLY",
         )
-        self.assertEqual(
-            self._mock_check((3, 5, 0), [(1, "rejected"), (0, PQ_OUT)])["verdict"],
-            "PQ_KEY_EXCHANGE_OK",
-        )
+        fb_pq = self._mock_check((3, 5, 0), [(1, "rejected"), (0, PQ_OUT)])
+        self.assertEqual(fb_pq["verdict"], "PQ_KEY_EXCHANGE_OK")
+        self.assertTrue(any("server capability" in n for n in fb_pq["notes"]))
         self.assertEqual(
             self._mock_check((3, 5, 0), [(1, "rejected"), (1, VERSION_REJECT)])["verdict"],
             "NO_TLS13",

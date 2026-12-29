@@ -111,8 +111,8 @@ In chat, keep the report ~25 lines using these 7 blocks in order (skip only if e
 3. `PLAN LATER`: one line each (`- <file:line> | <current> -> <replacement> | <when/why>`) — include signing/cosigning keys (e.g., `cosign`, `witness`) found in Helm values or CI workflows.
 4. `KEEP FLEXIBLE`: one line each (make swappable; don't change yet).
 5. `SKIPPED:` one line count and reason.
-6. `VERIFY`: 1–3 exact commands to confirm the fix.
-7. `NOT CHECKED:` external systems plus any skipped files/dirs/symlinks/>2000-char lines.
+6. `VERIFY`: 1–3 exact commands — label `config` (reload + `check_tls.py`) vs `hardcoded` (test/release + `check_tls.py`); note server logs (e.g. Nginx `$ssl_curve`) for real client-negotiated groups.
+7. `NOT CHECKED:` external systems, real client-negotiated TLS groups (when server logs are absent), and any skipped files/dirs/symlinks/>2000-char lines.
 
 Group related files on one line, keep long diffs in `pqc-report-full.md`, and end with `<N> findings in pqc-report-full.md. Say "expand DO NOW" (or any block) for details.` On `expand`, show only that block from what you already read. If asked to edit code, make minimal diffs and re-run `scan_repo.py`.
 

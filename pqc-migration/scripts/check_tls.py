@@ -147,11 +147,17 @@ def check(host, port, connect_host=None):
         return handshake(host, port, groups=grps)
 
     if can_test_pq:
+        _CAPABILITY_NOTE = (
+            "Probe proves server capability with this client only; older clients that do not offer "
+            "hybrid PQ groups still negotiate classical key exchange. Check server/edge logs "
+            "(e.g., Nginx $ssl_curve) for actually negotiated client groups."
+        )
         rc, out = _hs(PQ_PROBE_GROUPS)
         info = parse_handshake(out)
         if info.get("group") and "MLKEM" in info["group"].upper() and handshake_succeeded(info):
             result["verdict"] = "PQ_KEY_EXCHANGE_OK"
             result["notes"].append(f"Server negotiated {info['group']} (hybrid post-quantum).")
+            result["notes"].append(_CAPABILITY_NOTE)
         else:
             # Retry with defaults so we can say what it does negotiate
             rc2, out2 = _hs()
@@ -164,6 +170,7 @@ def check(host, port, connect_host=None):
                     result["notes"].append(
                         f"Strict -groups {PQ_GROUP} probe failed, but default handshake negotiated {grp} "
                         "(hybrid post-quantum).")
+                    result["notes"].append(_CAPABILITY_NOTE)
                 else:
                     result["verdict"] = "CLASSICAL_ONLY"
                     result["notes"].append(
