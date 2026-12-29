@@ -71,7 +71,11 @@ _CRED_KEYWORDS = (
     r"SECRET|TOKEN|PASSWORD|PASSWD|DB_PASS|API_KEY|PRIVATE_KEY|AUTH_KEY|"
     r"APIKEY|ACCESSKEY|SECRETKEY|STORAGEKEY|PRIVATEKEY|AUTHKEY"
 )
-_CRED_IDENT = rf"\b(?![A-Z0-9_]*ACCESS_KEY_ID\b)[A-Z0-9_]*(?:{_CRED_KEYWORDS})(?:_[A-Z0-9_]+)?\b"
+_CRED_IDENT = (
+    r"\b(?![A-Z0-9_]*ACCESS_KEY_ID\b)"
+    r"(?!JSONWEBTOKEN[\"']?\s*[:=]\s*[\"'][\^~>=<]*\d+(?:\.\d+){1,2}(?:-[0-9A-Za-z.-]+)?[\"'])"
+    rf"[A-Z0-9_]*(?:{_CRED_KEYWORDS})(?:_[A-Z0-9_]+)?\b"
+)
 _REDACTED_VAL = r"(?!(?:[\"']\[REDACTED\][\"']|\[REDACTED\](?:[\s,;}\]]|$)))"
 _Q_OR_W = r"(?:\"(?:\\.|[^\"\\])+\"|'(?:\\.|[^'\\])+'|\S+)"
 _Q_ONLY = r"(?:\"(?:\\.|[^\"\\])+\"|'(?:\\.|[^'\\])+')"

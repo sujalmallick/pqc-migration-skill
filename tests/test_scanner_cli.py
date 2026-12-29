@@ -774,6 +774,7 @@ class TestScannerCLI(unittest.TestCase):
             ('apiKey = "sk-test-12345"', "apiKey = [REDACTED]"),
             ('curl -H "Authorization: Basic dXNlcjpwYXNzd29yZA=="', 'curl -H "Authorization: Basic [REDACTED]"'),
             ('curl -H "Authorization: bearer eyJhbGciOiJIUzI1NiJ9.abcdef"', 'curl -H "Authorization: bearer [REDACTED]"'),
+            ('{"jsonwebtoken": "eyJhbGciOiJSUzI1NiJ9.abcdef"}', '{"jsonwebtoken": [REDACTED]}'),
             ("gpg --passphrase mysecretpass --encrypt file.txt", "gpg --passphrase [REDACTED] --encrypt file.txt"),
             ("openssl genrsa -passout env:MY_SECRET_VAR 2048", "openssl genrsa -passout [REDACTED] 2048"),
             (
@@ -788,6 +789,8 @@ class TestScannerCLI(unittest.TestCase):
         unchanged = (
             "AWS_ACCESS_KEY_ID=AKIAIOSFODNN7EXAMPLE",
             "MAX_TOKENS = 4096",
+            '"jsonwebtoken": "^9.0.0",',
+            '"jsonwebtoken": "~8.5.1"',
             "Bearer token is passed in header",
             'token := req.Header.Get("Authorization")',
             "https://git@github.com/org/repo.git",

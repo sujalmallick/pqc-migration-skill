@@ -220,6 +220,7 @@ class TestCheckReport(unittest.TestCase):
             ('OAUTH_TOKEN_VALUE = "tok_abcdef123456"', "credential assignment"),
             ('PRIVATE_KEY_PEM = "rawsecretkeymaterial"', "credential assignment"),
             ('apiKey = "sk-test-12345"', "credential assignment"),
+            ('{"jsonwebtoken": "eyJhbGciOiJSUzI1NiJ9.abcdef"}', "credential assignment"),
             (r'API_KEY="abc\"def_LEAKED_REST"', "credential assignment"),
             ("gpg --passphrase mysecretpass --encrypt file.txt", "passphrase"),
             ("openssl genrsa -passout env:MY_SECRET_VAR 2048", "passphrase"),
@@ -237,6 +238,7 @@ class TestCheckReport(unittest.TestCase):
             "openssl genrsa -passout [REDACTED] 2048",
             "postgres://admin:[REDACTED]@db.internal:5432/app",
             "MAX_TOKENS = 4096",
+            '"jsonwebtoken": "^9.0.0",',
             "AWS_ACCESS_KEY_ID=AKIAIOSFODNN7EXAMPLE",
         ):
             with self.subTest(ok=ok):
