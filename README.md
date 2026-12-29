@@ -93,13 +93,30 @@ flowchart LR
 
 ## How to Use
 
-### 1. Clone
+### 1. Run with `uvx` or `pipx` (PyPI)
+
+Once published to PyPI from the next release tag (`v1.0.1+`), you can run the CLI without cloning:
+
+```bash
+# Run without installing (uvx)
+uvx pqc-migration-skill scan /path/to/repo
+uvx pqc-migration-skill tls https://example.com:443
+uvx pqc-migration-skill install --agent claude --dest /path/to/project --dry-run
+uvx pqc-migration-skill selftest
+
+# Or with pipx
+pipx run pqc-migration-skill scan /path/to/repo
+pipx install pqc-migration-skill
+pqc-scan /path/to/repo
+```
+
+### 2. Clone
 
 ```bash
 git clone https://github.com/sujalmallick/pqc-migration-skill.git
 ```
 
-### 2. Use with `/` Commands or Skill Discovery
+### 3. Use with `/` Commands or Skill Discovery
 
 [SKILL.md](pqc-migration/SKILL.md) uses Agent Skills spec frontmatter for skill discovery and `/pqc-migration`, while [commands/claude/](pqc-migration/commands/claude/) (`disable-model-invocation: true`, `argument-hint`) and [agents/openai.yaml](pqc-migration/agents/openai.yaml) (`allow_implicit_invocation: false`) keep those CLI command copies manual-only.
 
@@ -124,7 +141,7 @@ Use a project directory for `--dest`. The installer creates it if needed and exi
 
 **Recommended workflow:** Run `/pqc-scan .` first to get the prioritized 7-block summary and `pqc-report-full.md`, follow up with `/pqc-expand DO NOW` for concrete fixes on the highest-risk items, and run `/pqc-tls https://your-host:443` after deploying TLS changes to verify `X25519MLKEM768` on the wire.
 
-### 3. Run the Scripts Directly
+### 4. Run the Scripts Directly
 
 ```bash
 # Self-test (note: on Windows without OpenSSL 3.5+, live s_server handshake tests are skipped)
@@ -157,7 +174,7 @@ IPv6 targets must be bracketed, for example `[::1]` or `https://[::1]:443`. Bare
 
 TLS connection/DNS errors, timeouts and other inconclusive probes report `ERROR`; retry after checking the endpoint and network. `NO_TLS13` requires an explicit OpenSSL protocol-version rejection from the default TLS 1.3 probe. Both outcomes retain a nonzero CLI exit status.
 
-### 4. Use as a GitHub Action (CI / SARIF)
+### 5. Use as a GitHub Action (CI / SARIF)
 
 Drop the composite action into a workflow to scan on every push or pull request and upload SARIF 2.1.0 to GitHub Code Scanning:
 

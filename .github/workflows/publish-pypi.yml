@@ -1,0 +1,73 @@
+name: Publish to PyPI
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-publish:
+    name: Build, verify, and publish to PyPI
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/p/pqc-migration-skill
+    permissions:
+      id-token: write
+
+    steps:
+      - name: Checkout tag
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Verify tag matches pyproject.toml version
+        env:
+          TAG_NAME: ${{ github.ref_name }}
+        run: |
+          python -c "
+          import os, tomllib, sys
+          tag = os.environ['TAG_NAME']
+          expected = tag[1:] if tag.startswith('v') else tag
+          with open('pyproject.toml', 'rb') as f:
+              ver = tomllib.load(f)['project']['version']
+          if ver != expected:
+              sys.exit(f'Tag {tag!r} does not match pyproject.toml version {ver!r}')
+          print(f'Verified tag {tag} == version {ver}')
+          "
+
+      - name: Install build tool
+        run: python -m pip install --upgrade "build>=1.2,<2"
+
+      - name: Build sdist and wheel
+        run: python -m build
+
+      - name: Verify wheel contents and smoke-test in fresh venv
+        run: |
+          python -c "
+          import glob, zipfile, sys
+          wheels = glob.glob('dist/*.whl')
+          assert len(wheels) == 1, f'Expected 1 wheel, found {wheels}'
+          with zipfile.ZipFile(wheels[0]) as z:
+              names = z.namelist()
+          assert 'pqc_migration_cli/_skill/SKILL.md' in names, 'SKILL.md missing from wheel'
+          bad = [n for n in names if '__pycache__' in n or n.endswith('.pyc') or n.startswith(('tests/', 'benchmarks/'))]
+          assert not bad, f'Unexpected files in wheel: {bad[:10]}'
+          print(f'Wheel OK ({len(names)} files): {wheels[0]}')
+          "
+          python -m venv /tmp/pqc-smoke
+          /tmp/pqc-smoke/bin/pip install dist/*.whl
+          /tmp/pqc-smoke/bin/pqc-migration-skill --version
+          /tmp/pqc-smoke/bin/pqc-migration-skill selftest
+          /tmp/pqc-smoke/bin/pqc-scan --help > /dev/null
+          /tmp/pqc-smoke/bin/pqc-check-tls --help > /dev/null
+          /tmp/pqc-smoke/bin/pqc-install --agent claude --dest /tmp/pqc-dry --dry-run > /dev/null
+
+      - name: Publish package to PyPI (Trusted Publishing)
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # release/v1

@@ -1,0 +1,78 @@
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[project]
+name = "pqc-migration-skill"
+version = "1.0.0"
+description = "Post-Quantum Cryptography (PQC) audit and migration CLI + Agent Skill (stdlib only)."
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.8"
+authors = [{ name = "Sujal Mallick" }]
+keywords = [
+    "pqc",
+    "post-quantum",
+    "cryptography",
+    "security",
+    "migration",
+    "cbom",
+    "sarif",
+    "tls",
+    "ml-kem",
+    "ml-dsa",
+]
+classifiers = [
+    "Development Status :: 5 - Production/Stable",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Information Technology",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.8",
+    "Programming Language :: Python :: 3.9",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Security :: Cryptography",
+    "Topic :: Software Development :: Quality Assurance",
+]
+dependencies = []
+
+[project.urls]
+Homepage = "https://github.com/sujalmallick/pqc-migration-skill"
+Repository = "https://github.com/sujalmallick/pqc-migration-skill"
+Issues = "https://github.com/sujalmallick/pqc-migration-skill/issues"
+Changelog = "https://github.com/sujalmallick/pqc-migration-skill/blob/main/CHANGELOG.md"
+
+[project.scripts]
+pqc-migration-skill = "pqc_migration_cli.cli:main"
+pqc-scan = "pqc_migration_cli.cli:scan_main"
+pqc-check-tls = "pqc_migration_cli.cli:tls_main"
+pqc-install = "pqc_migration_cli.cli:install_main"
+pqc-selftest = "pqc_migration_cli.cli:selftest_main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["pqc_migration_cli"]
+exclude = [
+    "**/__pycache__",
+    "**/*.pyc",
+]
+
+[tool.hatch.build.targets.wheel.force-include]
+"pqc-migration" = "pqc_migration_cli/_skill"
+
+[tool.hatch.build.targets.sdist]
+include = [
+    "/pyproject.toml",
+    "/README.md",
+    "/LICENSE",
+    "/pqc_migration_cli",
+    "/pqc-migration",
+]
+exclude = [
+    "**/__pycache__",
+    "**/*.pyc",
+]
