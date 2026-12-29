@@ -75,6 +75,28 @@ class TestScannerCLI(unittest.TestCase):
             self.assertEqual([n["label"] for n in nodes if n["kind"] == "lockfile"], ["src/package-lock.json"])
             self.assertEqual([n["id"] for n in nodes if n["kind"] == "library"], ["lib:npm:jsonwebtoken@9.0.1"])
 
+    def test_skips_coverage_and_framework_cache_dirs(self):
+        with tempfile.TemporaryDirectory() as d:
+            samples = {
+                "coverage/lcov-report/app.js.html": "jwt.sign(p, k, { algorithm: 'RS256' });\n",
+                "htmlcov/auth_py.html": "rsa.generate_private_key(65537, 2048)\n",
+                ".nuxt/app.js": "jwt.sign(p, k, { algorithm: 'RS256' });\n",
+                ".svelte-kit/output/server.js": "jwt.sign(p, k, { algorithm: 'RS256' });\n",
+                ".turbo/cache/build.js": "jwt.sign(p, k, { algorithm: 'RS256' });\n",
+                "src/app.py": "rsa.generate_private_key(65537, 2048)\n",
+            }
+            for rel, content in samples.items():
+                path = os.path.join(d, rel)
+                os.makedirs(os.path.dirname(path), exist_ok=True)
+                with open(path, "w", encoding="utf-8") as fh:
+                    fh.write(content)
+
+            r = self._run(d, "--json")
+            self.assertEqual(r.returncode, 0, r.stderr)
+            data = json.loads(r.stdout)
+            self.assertEqual(data["files_scanned"], 1)
+            self.assertEqual({f["file"] for f in data["findings"]}, {"src/app.py"})
+
     def test_fail_on_accepts_lowercase_and_mixed_case(self):
         with tempfile.TemporaryDirectory() as d:
             with open(os.path.join(d, "a.js"), "w", encoding="utf-8") as fh:
