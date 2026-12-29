@@ -1,13 +1,18 @@
 # Changelog
 
-## Unreleased
-- **Scanner & AST correctness (`scan_repo.py`, `ast_python.py`)**:
-  - Fix `#329`: remove `ecc-keygen` from `PQ_SUPPRESS`, strip comments (including `;#...`) before PQ suppression checks, stop nearby line windows at `{`/`}` block boundaries, and skip window lookaround for `;`-terminated single-line directives.
-  - Fix `#332`: catch `(SyntaxError, RecursionError, ValueError, MemoryError)` in `ast_python.analyze_python()`, scope import aliases per function/class/lambda, upgrade `low` comment hits when an AST hit resolves to `high`/`medium`, and avoid re-adding `tls-protocols` on lines containing non-disabled `TLSv1_3`.
-  - Distinguish `backup-upload` note text when an encryption cue is detected vs absent on the line (no schema or rule-ID change).
-  - Harden `#330` (explicit error if scan root cannot be mapped from `git rev-parse --show-toplevel`) and `#331` (hash all sorted redacted hit snippets for baseline fingerprints).
-- **Docs alignment (`README.md`, `RELEASE_NOTES.md`)**:
-  - Label `B_7c` as a prior version alongside `-24.3%` vs rules-only and recall figures; warn `v1.0.0` users not to gate merges on `--baseline`/`--diff` until `v1.0.1`; sync live-tested agent status and test counts in `RELEASE_NOTES.md`.
+## v1.0.1 (2026-12-29)
+- **PyPI packaging (`pyproject.toml`, `pqc_migration_cli/`, `.github/workflows/publish-pypi.yml`)**:
+  - Add zero-dependency PyPI packaging for `pqc-migration-skill` (`uvx` / `pipx`), CLI router (`pqc-migration-skill scan|tls|install|selftest` + `pqc-scan`, `pqc-check-tls`, `pqc-install`, `pqc-selftest`), OIDC Trusted Publishing workflow on `v*` tags, and `tests/test_packaging.py` version-sync checks (`#375`).
+- **Scanner & AST correctness (`scan_repo.py`, `ast_python.py`, `cbom.py`)**:
+  - Fix `#329`, `#332`, `#330`, `#331`: harden `PQ_SUPPRESS`, comment stripping, block boundaries, `ast_python` alias scoping/error handling, `--diff` subdirectory path resolution, and baseline fingerprinting (`#347`, `#354`).
+  - Add Python backend (`requirements*.in`, `packages.config`, TLS 1.3 disable flags) and KMP/React Native (`libs.versions.toml`, `<trust-anchors>`, `URLSessionDelegate`) rules (`#344`, `#345`).
+  - Eliminate `traefik-helm` schema/CRD prose false positives (`#342`), Go algorithm display map / CLI usage false positives (`#348`), and detect Go `rsa.DecryptPKCS1v15` (`#343`), Ruby `OpenSSL::Digest` sign/verify (`#370`), and .NET `ECDiffieHellmanCng`/`ECDiffieHellmanOpenSsl` (`#316`).
+  - Tighten `cbom.py` `pqc_ready` checks and lockfile parsing (`#346`).
+- **Security & reliability**:
+  - Redact cloud keys and URL credentials (`#355`, `#356`, `#371`), harden `.pqcignore`/junctions/dedupe/YAML/Go PQ/AST/`check_report` (`#360`), handle `OSError` in `--*-out` writers (`#351`), and handle report validator help flags (`#350`).
+- **Performance, CI & docs**:
+  - Trim `references/replacements.md` token cost by 37% (`#353`), fix `pr-guards` false failures and trim Windows `lstat`/comment overhead (`#368`), and polish `README.md` (`#373`).
+  - Bump version to `1.0.1` across `pyproject.toml`, `pqc_migration_cli/__init__.py`, `SKILL.md`, `scan_repo.py`, `cbom.py`, and `graph.py`.
 
 ## v1.0.0 (2026-12-26)
 - **Chat recall & release readiness (`SKILL.md`, `scan_repo.py`)**:

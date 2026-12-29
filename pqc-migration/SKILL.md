@@ -6,7 +6,7 @@ compatibility: Python 3.8+ (stdlib only); openssl 3.5+ CLI needed only for live 
 
 # Post-quantum migration (RSA/ECC to PQC)
 
-> Version: `1.0.0`
+> Version: `1.0.1`
 
 Goal: find every place a repo or deployment relies on quantum-vulnerable public-key crypto,
 rank them by real risk, and give the user a concrete, ordered plan with exact changes.
