@@ -233,16 +233,21 @@ _RULE_KEYWORDS = {
 
 _CRED_KEYWORDS = (
     r"SECRET_ACCESS_KEY|SECRET_KEY|STORAGE_KEY|ACCESS_KEY|"
-    r"SECRET|TOKEN|PASSWORD|PASSWD|DB_PASS|API_KEY|PRIVATE_KEY|AUTH_KEY"
+    r"SECRET|TOKEN|PASSWORD|PASSWD|DB_PASS|API_KEY|PRIVATE_KEY|AUTH_KEY|"
+    r"APIKEY|ACCESSKEY|SECRETKEY|STORAGEKEY|PRIVATEKEY|AUTHKEY"
 )
+_CRED_IDENT = rf"\b(?![A-Z0-9_]*ACCESS_KEY_ID\b)[A-Z0-9_]*(?:{_CRED_KEYWORDS})(?:_[A-Z0-9_]+)?\b"
+_SECRET_QUOTED_OR_WORD = r"(?:\"(?:\\.|[^\"\\])*\"|'(?:\\.|[^'\\])*'|\S+)"
+_SECRET_QUOTED_ONLY = r"(?:\"(?:\\.|[^\"\\])*\"|'(?:\\.|[^'\\])*')"
 
 _SECRET_PATTERNS = [
-    (re.compile(r"\bBearer\s+[A-Za-z0-9._~+/=-]{8,}"), "Bearer [REDACTED]"),
-    # Redact URL userinfo passwords before pass=/key= so passwords containing '=' stay clean.
-    (re.compile(r"(\b[a-zA-Z][a-zA-Z0-9+.-]*://[^:/\s\"'`@#?]*:)[^/\s\"'`@#?]+(@)"), r"\1[REDACTED]\2"),
-    (re.compile(r"(?i)\b(pass(?:phrase|out)?[\"']?\s*(?::(?!=)|=)\s*)(?:\"[^\"]*\"|'[^']*'|\S+)"), r"\1[REDACTED]"),
-    (re.compile(rf"(?i)(\b[A-Z0-9_]*(?:{_CRED_KEYWORDS})\b[\"']?\s*(?::(?!=)|=)\s*)(?:\"[^\"]*\"|'[^']*'|\S+)"), r"\1[REDACTED]"),
-    (re.compile(rf"(?i)\b((?:pass(?:phrase|out)?|[A-Z0-9_]*(?:{_CRED_KEYWORDS}))\s*:=\s*)(?:\"[^\"]*\"|'[^']*')"), r"\1[REDACTED]"),
+    (re.compile(r"(?i)\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{8,}"), r"\1 [REDACTED]"),
+    # Redact URL userinfo passwords (including unencoded '@') before pass=/key= so '=' stays clean.
+    (re.compile(r"(\b[a-zA-Z][a-zA-Z0-9+.-]*://[^:/\s\"'`#?]*:)[^/\s\"'`#?]+(@(?=[^/\s\"'`#?@]*(?:[/#?]|[\s\"'`]|$)))"), r"\1[REDACTED]\2"),
+    (re.compile(rf"(?i)((?:^|[\s\"'`])--?(?:pass(?:phrase|out|in)?|password)\s+){_SECRET_QUOTED_OR_WORD}"), r"\1[REDACTED]"),
+    (re.compile(rf"(?i)\b(pass(?:phrase|out)?[\"']?\s*(?::(?!=)|=)\s*){_SECRET_QUOTED_OR_WORD}"), r"\1[REDACTED]"),
+    (re.compile(rf"(?i)({_CRED_IDENT}[\"']?\s*(?::(?!=)|=)\s*){_SECRET_QUOTED_OR_WORD}"), r"\1[REDACTED]"),
+    (re.compile(rf"(?i)\b((?:pass(?:phrase|out)?|{_CRED_IDENT})\s*:=\s*){_SECRET_QUOTED_ONLY}"), r"\1[REDACTED]"),
     (re.compile(r"(-----BEGIN (?:RSA |EC |DSA |ED25519 |ENCRYPTED |OPENSSH )?PRIVATE KEY-----|-----BEGIN PGP PRIVATE KEY BLOCK-----).*"), r"\1 [content hidden]"),
     (re.compile(r"(ssh-(?:rsa|ed25519)|ecdsa-sha2-nistp\d+)\s+AAAA\S+"), r"\1 [content hidden]"),
 ]

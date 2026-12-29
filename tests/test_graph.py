@@ -114,6 +114,17 @@ class TestGraphAndRisk(unittest.TestCase):
         self.assertEqual(len(rendered.splitlines()), 4)
         self.assertNotIn('click x "', rendered)
 
+    def test_mermaid_escapes_directive_and_delimiter_chars(self):
+        rendered = graph.render_mermaid({
+            "nodes": [{"id": "file:a%%{init:{}}%%.py", "label": "a%%{init:{}}%%;b#c.py"}],
+            "edges": [],
+        })
+        self.assertNotIn("%%", rendered)
+        self.assertNotIn("%%{", rendered)
+        self.assertNotIn("{init:", rendered)
+        self.assertNotIn("a%%", rendered)
+        self.assertIn("&#37;&#37;&#123;init:&#123;&#125;&#125;&#37;&#37;&#59;b&#35;c.py", rendered)
+
 
 if __name__ == "__main__":
     unittest.main()

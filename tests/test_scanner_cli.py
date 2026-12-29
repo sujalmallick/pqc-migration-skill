@@ -762,6 +762,42 @@ class TestScannerCLI(unittest.TestCase):
             with self.subTest(unchanged=line):
                 self.assertEqual(scan_repo.redact_secrets(line), line)
 
+    def test_redacts_suffixed_escaped_basic_cli_camel_and_at_url(self):
+        import scan_repo
+        cases = (
+            ('API_KEY_PROD = "sk-live-supersecret123"', "API_KEY_PROD = [REDACTED]"),
+            ('DB_PASSWORD_HASH = "hunter2supersecret"', "DB_PASSWORD_HASH = [REDACTED]"),
+            ('JWT_SECRET_V2 = "my_jwt_secret_value"', "JWT_SECRET_V2 = [REDACTED]"),
+            ('OAUTH_TOKEN_VALUE = "tok_abcdef123456"', "OAUTH_TOKEN_VALUE = [REDACTED]"),
+            ('PRIVATE_KEY_PEM = "rawsecretkeymaterial"', "PRIVATE_KEY_PEM = [REDACTED]"),
+            (r'API_KEY="abc\"def_LEAKED_REST"', "API_KEY=[REDACTED]"),
+            ('apiKey = "sk-test-12345"', "apiKey = [REDACTED]"),
+            ('curl -H "Authorization: Basic dXNlcjpwYXNzd29yZA=="', 'curl -H "Authorization: Basic [REDACTED]"'),
+            ('curl -H "Authorization: bearer eyJhbGciOiJIUzI1NiJ9.abcdef"', 'curl -H "Authorization: bearer [REDACTED]"'),
+            ("gpg --passphrase mysecretpass --encrypt file.txt", "gpg --passphrase [REDACTED] --encrypt file.txt"),
+            ("openssl genrsa -passout env:MY_SECRET_VAR 2048", "openssl genrsa -passout [REDACTED] 2048"),
+            (
+                "postgres://admin:p@ssword123@db.internal:5432/app",
+                "postgres://admin:[REDACTED]@db.internal:5432/app",
+            ),
+        )
+        for raw, expected in cases:
+            with self.subTest(raw=raw):
+                self.assertEqual(scan_repo.redact_secrets(raw), expected)
+
+        unchanged = (
+            "AWS_ACCESS_KEY_ID=AKIAIOSFODNN7EXAMPLE",
+            "MAX_TOKENS = 4096",
+            "Bearer token is passed in header",
+            'token := req.Header.Get("Authorization")',
+            "https://git@github.com/org/repo.git",
+            "https://example.com/user:name@domain",
+            "postgres://admin:[REDACTED]@db.internal:5432/app",
+        )
+        for line in unchanged:
+            with self.subTest(unchanged=line):
+                self.assertEqual(scan_repo.redact_secrets(line), line)
+
     def test_pqcignore_symlink_and_size_rejected(self):
         import scan_repo
         with tempfile.TemporaryDirectory() as d, tempfile.TemporaryDirectory() as outside:

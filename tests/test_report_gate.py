@@ -209,6 +209,40 @@ class TestCheckReport(unittest.TestCase):
                 secret_errs = [e for e in check_report.validate_full_report(ok) if "secret" in e]
                 self.assertEqual(secret_errs, [], f"unexpected secret errors for {ok!r}: {secret_errs}")
 
+    def test_case_insensitive_bearer_basic_suffixed_cli_and_at_url(self):
+        for bad, expected_label in (
+            ("Authorization: bearer eyJhbGciOiJIUzI1NiJ9.abcdef", "bearer token"),
+            ("Authorization: Basic dXNlcjpwYXNzd29yZA==", "bearer token"),
+            ("Bearer [REDACTED]eyJhbGciOiJSUzI1NiJ9", "bearer token"),
+            ('API_KEY_PROD = "sk-live-supersecret123"', "credential assignment"),
+            ('DB_PASSWORD_HASH = "hunter2supersecret"', "credential assignment"),
+            ('JWT_SECRET_V2 = "my_jwt_secret_value"', "credential assignment"),
+            ('OAUTH_TOKEN_VALUE = "tok_abcdef123456"', "credential assignment"),
+            ('PRIVATE_KEY_PEM = "rawsecretkeymaterial"', "credential assignment"),
+            ('apiKey = "sk-test-12345"', "credential assignment"),
+            (r'API_KEY="abc\"def_LEAKED_REST"', "credential assignment"),
+            ("gpg --passphrase mysecretpass --encrypt file.txt", "passphrase"),
+            ("openssl genrsa -passout env:MY_SECRET_VAR 2048", "passphrase"),
+            ("postgres://admin:p@ssword123@db.internal:5432/app", "URL credentials"),
+            ("postgres://admin:[REDACTED]@ssword123@db.internal:5432/app", "URL credentials"),
+        ):
+            with self.subTest(bad=bad):
+                errs = "\n".join(e for e in check_report.validate_full_report(bad) if "secret" in e)
+                self.assertIn(expected_label, errs)
+
+        for ok in (
+            "Authorization: bearer [REDACTED]",
+            "Authorization: Basic [REDACTED]",
+            "gpg --passphrase [REDACTED] --encrypt file.txt",
+            "openssl genrsa -passout [REDACTED] 2048",
+            "postgres://admin:[REDACTED]@db.internal:5432/app",
+            "MAX_TOKENS = 4096",
+            "AWS_ACCESS_KEY_ID=AKIAIOSFODNN7EXAMPLE",
+        ):
+            with self.subTest(ok=ok):
+                secret_errs = [e for e in check_report.validate_full_report(ok) if "secret" in e]
+                self.assertEqual(secret_errs, [], f"unexpected secret errors for {ok!r}: {secret_errs}")
+
 
 if __name__ == "__main__":
     unittest.main()

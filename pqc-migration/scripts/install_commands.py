@@ -148,7 +148,13 @@ def install_for_agent(agent, dest_root, use_global, dry_run, force):
             if agent == "codex":
                 top_files.append(os.path.join("agents", "openai.yaml"))
             for sub in top_files:
-                copy_file(os.path.join(SKILL_ROOT, sub), os.path.join(target_dir, sub), dry_run, force, target_real)
+                parent_rel = os.path.dirname(sub)
+                if parent_rel and _is_reparse_point(os.path.join(SKILL_ROOT, parent_rel)):
+                    raise ValueError(f"refusing symlink source directory: {os.path.join(SKILL_ROOT, parent_rel)}")
+                sf = os.path.join(SKILL_ROOT, sub)
+                if _is_reparse_point(sf):
+                    raise ValueError(f"refusing symlink source file: {sf}")
+                copy_file(sf, os.path.join(target_dir, sub), dry_run, force, target_real)
             for folder in ("references", "scripts"):
                 src_sub = os.path.join(SKILL_ROOT, folder)
                 for dirpath, dirnames, filenames in os.walk(src_sub):

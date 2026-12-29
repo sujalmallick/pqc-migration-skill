@@ -198,19 +198,27 @@ def _safe_id(raw):
     return f"{slug}_{digest}"
 
 
+_MERMAID_ESCAPES = {
+    "#": "&#35;",
+    "%": "&#37;",
+    ";": "&#59;",
+    "{": "&#123;",
+    "}": "&#125;",
+    '"': "#quot;",
+    "<": "#lt;",
+    ">": "#gt;",
+    "|": "&#124;",
+    "[": "&#91;",
+    "]": "&#93;",
+    "`": "&#96;",
+}
+_MERMAID_ESCAPE_RX = re.compile("|".join(re.escape(k) for k in _MERMAID_ESCAPES))
+
+
 def _escape_mermaid_label(raw):
+    # Single-pass substitution prevents double-escaping entities containing '#' or ';'.
     txt = str(raw).replace("\r", " ").replace("\n", " ")
-    for ch, rep in (
-        ('"', "#quot;"),
-        ("<", "#lt;"),
-        (">", "#gt;"),
-        ("|", "&#124;"),
-        ("[", "&#91;"),
-        ("]", "&#93;"),
-        ("`", "&#96;"),
-    ):
-        txt = txt.replace(ch, rep)
-    return txt
+    return _MERMAID_ESCAPE_RX.sub(lambda m: _MERMAID_ESCAPES[m.group(0)], txt)
 
 
 def render_mermaid(graph_data):

@@ -68,24 +68,30 @@ def _strip_inline_comment(line):
 
 _CRED_KEYWORDS = (
     r"SECRET_ACCESS_KEY|SECRET_KEY|STORAGE_KEY|ACCESS_KEY|"
-    r"SECRET|TOKEN|PASSWORD|PASSWD|DB_PASS|API_KEY|PRIVATE_KEY|AUTH_KEY"
+    r"SECRET|TOKEN|PASSWORD|PASSWD|DB_PASS|API_KEY|PRIVATE_KEY|AUTH_KEY|"
+    r"APIKEY|ACCESSKEY|SECRETKEY|STORAGEKEY|PRIVATEKEY|AUTHKEY"
 )
+_CRED_IDENT = rf"\b(?![A-Z0-9_]*ACCESS_KEY_ID\b)[A-Z0-9_]*(?:{_CRED_KEYWORDS})(?:_[A-Z0-9_]+)?\b"
+_REDACTED_VAL = r"(?!(?:[\"']\[REDACTED\][\"']|\[REDACTED\](?:[\s,;}\]]|$)))"
+_Q_OR_W = r"(?:\"(?:\\.|[^\"\\])+\"|'(?:\\.|[^'\\])+'|\S+)"
+_Q_ONLY = r"(?:\"(?:\\.|[^\"\\])+\"|'(?:\\.|[^'\\])+')"
 
 _SECRET_LEAK_RXS = (
-    ("bearer token", re.compile(r"\bBearer\s+(?!\[REDACTED\](?:[\s\"'`]|$))[A-Za-z0-9._~+/=-]{8,}")),
+    ("bearer token", re.compile(r"(?i)\b(?:Bearer|Basic)\s+(?!\[REDACTED\](?:[\s\"'`]|$))(?:\[REDACTED\])?[A-Za-z0-9._~+/=-]{8,}")),
     ("URL credentials", re.compile(
-        r"\b[a-zA-Z][a-zA-Z0-9+.-]*://[^:/\s\"'`@#?]*:(?!\[REDACTED\]@)[^/\s\"'`@#?]+@"
+        r"\b[a-zA-Z][a-zA-Z0-9+.-]*://[^:/\s\"'`#?]*:(?!\[REDACTED\]@[^/\s\"'`#?@]*(?:[/#?]|[\s\"'`]|$))[^/\s\"'`#?]+@(?=[^/\s\"'`#?@]*(?:[/#?]|[\s\"'`]|$))"
     )),
     ("passphrase", re.compile(
-        r"(?i)\bpass(?:phrase|out)?(?:[\"']?\s*(?::(?!=)|=)\s*(?!(?:[\"']\[REDACTED\][\"']|\[REDACTED\](?:[\s,;}\]]|$)))(?:\"[^\"]+\"|'[^']+'|\S+)"
-        r"|\s*:=\s*(?!(?:[\"']\[REDACTED\][\"']|\[REDACTED\](?:[\s,;}\]]|$)))(?:\"[^\"]+\"|'[^']+'))"
+        rf"(?i)(?:(?:^|[\s\"'`])--?(?:pass(?:phrase|out|in)?|password)\s+{_REDACTED_VAL}{_Q_OR_W}"
+        rf"|\bpass(?:phrase|out)?(?:[\"']?\s*(?::(?!=)|=)\s*{_REDACTED_VAL}{_Q_OR_W}"
+        rf"|\s*:=\s*{_REDACTED_VAL}{_Q_ONLY}))"
     )),
     (
         "credential assignment",
         re.compile(
-            rf"(?i)\b[A-Z0-9_]*(?:{_CRED_KEYWORDS})\b"
-            r"(?:[\"']?\s*(?::(?!=)|=)\s*(?!(?:[\"']\[REDACTED\][\"']|\[REDACTED\](?:[\s,;}\]]|$)))(?:\"[^\"]+\"|'[^']+'|\S+)"
-            r"|\s*:=\s*(?!(?:[\"']\[REDACTED\][\"']|\[REDACTED\](?:[\s,;}\]]|$)))(?:\"[^\"]+\"|'[^']+'))"
+            rf"(?i){_CRED_IDENT}"
+            rf"(?:[\"']?\s*(?::(?!=)|=)\s*{_REDACTED_VAL}{_Q_OR_W}"
+            rf"|\s*:=\s*{_REDACTED_VAL}{_Q_ONLY})"
         ),
     ),
     (

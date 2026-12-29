@@ -231,6 +231,24 @@ class TestInstallCommands(unittest.TestCase):
                     self.assertEqual(rj.returncode, 2, rj.stdout + rj.stderr)
                     self.assertEqual(os.listdir(outside), [])
 
+    def test_skill_top_files_reparse_point_rejected(self):
+        from unittest import mock
+
+        skill_md = os.path.join(install_commands.SKILL_ROOT, "SKILL.md")
+        agents_dir = os.path.join(install_commands.SKILL_ROOT, "agents")
+        with tempfile.TemporaryDirectory() as d:
+            with mock.patch.object(
+                install_commands, "_is_reparse_point", side_effect=lambda p: os.path.normpath(p) == os.path.normpath(skill_md)
+            ):
+                rc = install_commands.install_for_agent("codex", d, use_global=False, dry_run=True, force=False)
+                self.assertEqual(rc, 2)
+
+            with mock.patch.object(
+                install_commands, "_is_reparse_point", side_effect=lambda p: os.path.normpath(p) == os.path.normpath(agents_dir)
+            ):
+                rc = install_commands.install_for_agent("codex", d, use_global=False, dry_run=True, force=False)
+                self.assertEqual(rc, 2)
+
 
 if __name__ == "__main__":
     unittest.main()
