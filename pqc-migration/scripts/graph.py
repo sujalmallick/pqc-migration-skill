@@ -29,7 +29,13 @@ def score_finding(finding):
     else:
         exposure = "application"
 
-    if category in ("key-exchange", "encryption"):
+    if rule == "tls-groups-pq":
+        # already PQ hybrid: informational finding, not a confidentiality hazard
+        urgency = "pqc_ready"
+    elif rule == "tls-pinning":
+        # pinning review note (CA distrust timeline): not a confidentiality hazard
+        urgency = "ca_rotation_review"
+    elif category in ("key-exchange", "encryption"):
         urgency = "confidentiality_hndl"
     elif rule == "jwt-sig":
         urgency = "short_lived_auth"

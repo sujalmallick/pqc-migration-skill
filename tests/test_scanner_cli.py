@@ -932,6 +932,130 @@ class TestScannerCLI(unittest.TestCase):
             self.assertIn(("tls-groups", "go_str.go"), by_rf)
             self.assertNotIn(("tls-groups-pq", "go_str.go"), by_rf)
 
+    def test_go_124_detection_uses_nearest_ancestor_go_mod(self):
+        go_tls12 = (
+            "package p\n"
+            'import "crypto/tls"\n'
+            "var c = &tls.Config{MinVersion: tls.VersionTLS12}\n"
+        )
+        with tempfile.TemporaryDirectory() as d:
+            files = {
+                "services/api/go.mod": "module example.com/api\n\ngo 1.24.0\n",
+                "services/api/pkg/tls.go": go_tls12,
+                "services/api/legacy/go.mod": "module example.com/api/legacy\n\ngo 1.22.0\n",
+                "services/api/legacy/tls.go": go_tls12,
+                "services/api/nodir/go.mod": "module example.com/api/nodir\n",
+                "services/api/nodir/tls.go": go_tls12,
+                "services/other/tls.go": go_tls12,
+                "services/sub/nested/go.mod": "module example.com/sub/nested\n\ngo 1.25.0\n",
+                "services/sub/tls.go": go_tls12,
+            }
+            for rel, content in files.items():
+                full = os.path.join(d, *rel.split("/"))
+                os.makedirs(os.path.dirname(full), exist_ok=True)
+                with open(full, "w", encoding="utf-8") as fh:
+                    fh.write(content)
+
+            r = self._run(d, "--json")
+            self.assertEqual(r.returncode, 0, r.stderr)
+            by_file = {
+                f["file"]: f for f in json.loads(r.stdout)["findings"] if f["rule"] == "tls-protocols"
+            }
+            self.assertEqual(by_file["services/api/pkg/tls.go"]["severity"], "INFO")
+            self.assertIn("Go 1.24+", by_file["services/api/pkg/tls.go"]["note"])
+            self.assertEqual(by_file["services/api/legacy/tls.go"]["severity"], "HIGH")
+            self.assertEqual(by_file["services/api/nodir/tls.go"]["severity"], "HIGH")
+            self.assertEqual(by_file["services/other/tls.go"]["severity"], "HIGH")
+            self.assertEqual(by_file["services/sub/tls.go"]["severity"], "HIGH")
+
+            # Root go 1.22.0 is overridden by a 1.24+ subdirectory go.mod.
+            with open(os.path.join(d, "go.mod"), "w", encoding="utf-8") as fh:
+                fh.write("module example.com/root\n\ngo 1.22.0\n")
+            r_old_root = self._run(d, "--json")
+            self.assertEqual(r_old_root.returncode, 0, r_old_root.stderr)
+            by_file = {
+                f["file"]: f for f in json.loads(r_old_root.stdout)["findings"] if f["rule"] == "tls-protocols"
+            }
+            self.assertEqual(by_file["services/api/pkg/tls.go"]["severity"], "INFO")
+            self.assertEqual(by_file["services/other/tls.go"]["severity"], "HIGH")
+
+            # Root go 1.24.0 applies to modules without a nearer go.mod, not to legacy/nodir overrides.
+            with open(os.path.join(d, "go.mod"), "w", encoding="utf-8") as fh:
+                fh.write("module example.com/root\n\ngo 1.24.0\n")
+            r_new_root = self._run(d, "--json")
+            self.assertEqual(r_new_root.returncode, 0, r_new_root.stderr)
+            by_file = {
+                f["file"]: f for f in json.loads(r_new_root.stdout)["findings"] if f["rule"] == "tls-protocols"
+            }
+            self.assertEqual(by_file["services/other/tls.go"]["severity"], "INFO")
+            self.assertEqual(by_file["services/api/legacy/tls.go"]["severity"], "HIGH")
+            self.assertEqual(by_file["services/api/nodir/tls.go"]["severity"], "HIGH")
+
+    def test_go_124_detection_respects_skip_dirs_and_reparse_guards(self):
+        from unittest import mock
+        import scan_repo
+
+        with tempfile.TemporaryDirectory() as d, tempfile.TemporaryDirectory() as outside:
+            with open(os.path.join(d, "go.mod"), "w", encoding="utf-8") as fh:
+                fh.write("module example.com/root\n\ngo 1.24.0\n")
+
+            vendor_pkg = os.path.join(d, "vendor", "pkg")
+            os.makedirs(vendor_pkg)
+            with open(os.path.join(vendor_pkg, "go.mod"), "w", encoding="utf-8") as fh:
+                fh.write("module example.com/vendor\n\ngo 1.24.0\n")
+            self.assertFalse(scan_repo._detect_go_124_plus(d, os.path.join(vendor_pkg, "tls.go")))
+
+            # A repo root whose own directory name is in SKIP_DIRS must still resolve its modules.
+            build_root = os.path.join(d, "build")
+            build_api = os.path.join(build_root, "services", "api")
+            os.makedirs(build_api)
+            with open(os.path.join(build_api, "go.mod"), "w", encoding="utf-8") as fh:
+                fh.write("module example.com/api\n\ngo 1.24.0\n")
+            self.assertTrue(scan_repo._detect_go_124_plus(build_root, os.path.join(build_api, "tls.go")))
+
+            # Backward-compatible root-only check still inspects <root>/go.mod.
+            self.assertTrue(scan_repo._detect_go_124_plus(d))
+            self.assertFalse(scan_repo._detect_go_124_plus(build_root))
+
+            # Reparse points (symlinks or NTFS junctions) on ancestor dirs or go.mod fail closed.
+            api = os.path.join(d, "services", "api")
+            os.makedirs(api)
+            api_go_mod = os.path.join(api, "go.mod")
+            with open(api_go_mod, "w", encoding="utf-8") as fh:
+                fh.write("module example.com/api\n\ngo 1.24.0\n")
+            api_tls = os.path.join(api, "tls.go")
+
+            with mock.patch.object(
+                scan_repo, "_is_reparse_point",
+                side_effect=lambda p: os.path.normcase(p) == os.path.normcase(api),
+            ):
+                self.assertFalse(scan_repo._detect_go_124_plus(d, api_tls))
+
+            with mock.patch.object(
+                scan_repo, "_is_reparse_point",
+                side_effect=lambda p: os.path.normcase(p) == os.path.normcase(api_go_mod),
+            ):
+                self.assertFalse(scan_repo._detect_go_124_plus(d, api_tls))
+
+            # A go.mod resolving outside repo root via realpath fails closed.
+            outside_go_mod = os.path.join(outside, "go.mod")
+            with open(outside_go_mod, "w", encoding="utf-8") as fh:
+                fh.write("module example.com/outside\n\ngo 1.24.0\n")
+            real_realpath = os.path.realpath
+            with mock.patch.object(
+                scan_repo.os.path, "realpath",
+                side_effect=lambda p: outside_go_mod if os.path.normcase(p) == os.path.normcase(api_go_mod) else real_realpath(p),
+            ):
+                self.assertFalse(scan_repo._detect_go_124_plus(d, api_tls))
+
+            # Outside file_path fails closed.
+            self.assertFalse(scan_repo._detect_go_124_plus(d, os.path.join(outside, "tls.go")))
+
+            # Cache hits reuse results cleanly within the same repo root.
+            cache = {}
+            self.assertTrue(scan_repo._detect_go_124_plus(d, api_tls, cache))
+            self.assertIn(os.path.normcase(api), cache)
+
 
 if __name__ == "__main__":
     unittest.main()

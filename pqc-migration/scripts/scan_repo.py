@@ -572,9 +572,15 @@ def iter_files(root, excludes, self_dir, pqcignore_rules=None, pqcignore_hits=No
             yield path, rel, fn
 
 
-def _detect_go_124_plus(root):
-    go_mod = os.path.join(root, "go.mod")
-    if not os.path.isfile(go_mod) or os.path.islink(go_mod):
+def _read_go_mod_is_124_plus(go_mod, root_real_nc):
+    if _is_reparse_point(go_mod):
+        return False
+    try:
+        if os.path.normcase(os.path.commonpath([root_real_nc, os.path.normcase(os.path.realpath(go_mod))])) != root_real_nc:
+            return False
+    except (OSError, ValueError):
+        return False
+    if not os.path.isfile(go_mod):
         return False
     try:
         with open(go_mod, "r", encoding="utf-8-sig", errors="replace") as fh:
@@ -582,6 +588,57 @@ def _detect_go_124_plus(root):
         return bool(m and int(m.group(1)) >= 24)
     except (OSError, ValueError):
         return False
+
+
+def _detect_go_124_plus(root, file_path=None, cache=None):
+    """Return True if the nearest ancestor go.mod (up to root) declares Go 1.24+."""
+    root_abs = os.path.abspath(root)
+    cur_abs = root_abs if file_path is None else os.path.dirname(os.path.abspath(os.path.join(root_abs, file_path)))
+    cur_key = os.path.normcase(cur_abs)
+    if cache is not None and cur_key in cache:
+        return cache[cur_key]
+    root_abs_nc = os.path.normcase(root_abs)
+    try:
+        if os.path.normcase(os.path.commonpath([root_abs_nc, cur_key])) != root_abs_nc:
+            return False
+    except ValueError:
+        return False
+    rel = os.path.relpath(cur_abs, root_abs)
+    parts = [] if rel == "." else rel.split(os.sep)
+    if any(seg in SKIP_DIRS for seg in parts):
+        return False
+    root_real_nc = os.path.normcase(os.path.realpath(root_abs))
+    parent_val = False
+    cur = root_abs
+    for idx, part in enumerate([""] + parts):
+        if idx > 0:
+            cur = os.path.join(cur, part)
+        key = os.path.normcase(cur)
+        if cache is not None and key in cache:
+            parent_val = cache[key]
+            continue
+        if idx > 0:
+            if _is_reparse_point(cur):
+                return False
+            try:
+                if os.path.normcase(os.path.commonpath([root_real_nc, os.path.normcase(os.path.realpath(cur))])) != root_real_nc:
+                    return False
+            except (OSError, ValueError):
+                return False
+        go_mod = os.path.join(cur, "go.mod")
+        if os.path.lexists(go_mod):
+            if _is_reparse_point(go_mod):
+                val = False
+            elif os.path.isdir(go_mod):
+                val = parent_val
+            else:
+                val = _read_go_mod_is_124_plus(go_mod, root_real_nc)
+        else:
+            val = parent_val
+        if cache is not None:
+            cache[key] = val
+        parent_val = val
+    return parent_val
 
 
 def _package_json_dep_lines(file_lines):
@@ -786,7 +843,7 @@ def scan(root, excludes, pqcignore_rules=None, pqcignore_hits=None, long_line_sk
     if scripts_dir not in sys.path:
         sys.path.insert(0, scripts_dir)
     import ast_python
-    go_124_plus = _detect_go_124_plus(root)
+    go_124_cache = {}
     # Dedupe by (rule, file): keep first hit and track occurrence count
     deduped = {}
     files_scanned = 0
@@ -917,7 +974,7 @@ def scan(root, excludes, pqcignore_rules=None, pqcignore_hits=None, long_line_sk
                             continue
                         if fn.endswith(".go") and _GO_MIN_TLS12.search(line_code):
                             nxt_block = "\n".join(file_lines[lineno:min(len(file_lines), lineno + 5)])
-                            if go_124_plus or "VersionTLS13" in nxt_block:
+                            if "VersionTLS13" in nxt_block or _detect_go_124_plus(root, path, go_124_cache):
                                 cur_sev = "INFO"
                                 cur_note = "Allows TLS 1.2 fallback; Go 1.24+ still negotiates TLS 1.3 + X25519MLKEM768 by default."
 

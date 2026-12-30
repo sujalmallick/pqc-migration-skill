@@ -5,10 +5,10 @@ Stdlib only, Python 3.8+.
 """
 import os
 import stat
+import subprocess
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-HOOK_PATH = os.path.join(ROOT, ".git", "hooks", "pre-push")
 
 HOOK_BODY = """#!/usr/bin/env sh
 set -e
@@ -20,20 +20,49 @@ fi
 """
 
 
+def _resolve_hooks_dir(root):
+    if not os.path.exists(os.path.join(root, ".git")):
+        print("error: .git not found", file=sys.stderr)
+        return None
+    try:
+        res = subprocess.run(
+            ["git", "rev-parse", "--git-path", "hooks"],
+            cwd=root,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except OSError as exc:
+        print(f"error: failed to run git: {exc}", file=sys.stderr)
+        return None
+    if res.returncode != 0:
+        msg = res.stderr.strip() or ".git directory not found"
+        print(f"error: {msg}", file=sys.stderr)
+        return None
+    hooks_dir = res.stdout.strip()
+    if not hooks_dir:
+        print("error: git returned an empty hooks path", file=sys.stderr)
+        return None
+    if not os.path.isabs(hooks_dir):
+        hooks_dir = os.path.join(root, hooks_dir)
+    return hooks_dir
+
+
 def main():
-    if not os.path.isdir(os.path.join(ROOT, ".git")):
-        print("error: .git directory not found", file=sys.stderr)
+    hooks_dir = _resolve_hooks_dir(ROOT)
+    if not hooks_dir:
         return 2
-    print("WARNING: Installing an opt-in local git pre-push hook (.git/hooks/pre-push) that runs 'tools/check.py --fast'.")
-    os.makedirs(os.path.dirname(HOOK_PATH), exist_ok=True)
-    with open(HOOK_PATH, "w", encoding="utf-8", newline="\n") as fh:
+    hook_path = os.path.join(hooks_dir, "pre-push")
+    print(f"WARNING: Installing an opt-in local git pre-push hook ({hook_path}) that runs 'tools/check.py --fast'.")
+    os.makedirs(hooks_dir, exist_ok=True)
+    with open(hook_path, "w", encoding="utf-8", newline="\n") as fh:
         fh.write(HOOK_BODY)
     try:
-        mode = os.stat(HOOK_PATH).st_mode
-        os.chmod(HOOK_PATH, mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+        mode = os.stat(hook_path).st_mode
+        os.chmod(hook_path, mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
     except OSError:
         pass
-    print(f"Installed pre-push hook at {HOOK_PATH}")
+    print(f"Installed pre-push hook at {hook_path}")
     return 0
 
 
