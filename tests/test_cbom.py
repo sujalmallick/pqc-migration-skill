@@ -247,6 +247,22 @@ class TestCBOM(unittest.TestCase):
             self.assertEqual(by_name["jsonwebtoken"]["version"], "9.0.2")
             self.assertEqual(by_name["github.com/cloudflare/circl"]["version"], "v1.2.3")
 
+    def test_large_lockfile_above_1mb_is_parsed(self):
+        self.assertGreaterEqual(cbom.MAX_BYTES, 10_000_000)
+        with tempfile.TemporaryDirectory() as d:
+            padding = "x" * 1_100_000
+            with open(os.path.join(d, "package-lock.json"), "w", encoding="utf-8") as fh:
+                json.dump({
+                    "packages": {
+                        "node_modules/jsonwebtoken": {"version": "9.0.2"},
+                        "node_modules/unrelated-pad": {"version": "1.0.0", "description": padding},
+                    },
+                }, fh)
+            deps = cbom.extract_lockfile_deps(d, {".git"})
+            self.assertEqual(len(deps), 1)
+            self.assertEqual(deps[0]["name"], "jsonwebtoken")
+            self.assertEqual(deps[0]["version"], "9.0.2")
+
 
 if __name__ == "__main__":
     unittest.main()

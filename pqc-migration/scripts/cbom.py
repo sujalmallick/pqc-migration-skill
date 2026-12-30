@@ -6,7 +6,7 @@ import re
 
 from scan_paths import SKIP_DIRS
 
-MAX_BYTES = 1_000_000
+MAX_BYTES = 10_000_000
 
 CRYPTO_PKG_RX = re.compile(
     r"(?i)(?:^|[/._-])(?:crypto|cryptography|pycryptodome|jsonwebtoken|node-forge|"
