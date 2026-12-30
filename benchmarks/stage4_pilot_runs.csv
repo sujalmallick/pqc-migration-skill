@@ -1,0 +1,1 @@
+run_id,date_utc,repo,commit_sha,stack,condition,output_surface,model_id,cli_version,skill_version,repeat_idx,interleave_slot,input_tokens,output_tokens,active_time_s,report_lines,gt_in_scope_total,gt_in_scope_hit,gt_all_total,gt_all_hit,reported_findings,true_positives,false_alarms,overclaims,bucket_correct,bucket_total,actionability_0_4,evaluator_id,notes

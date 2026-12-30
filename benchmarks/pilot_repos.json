@@ -1,0 +1,17 @@
+[
+  {
+    "name": "healthchecks",
+    "url": "https://github.com/healthchecks/healthchecks.git",
+    "commit": "5be35706cf0a054fab1aff4d52ec3aa1e9a97ebc"
+  },
+  {
+    "name": "kes",
+    "url": "https://github.com/minio/kes.git",
+    "commit": "63649d0ea9be882887631cf315c4655f3c090d8f"
+  },
+  {
+    "name": "react-native-keychain",
+    "url": "https://github.com/oblador/react-native-keychain.git",
+    "commit": "40970004f786345469c083eebdbcedf845e96c42"
+  }
+]
