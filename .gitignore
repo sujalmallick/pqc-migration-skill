@@ -6,7 +6,6 @@ __pycache__/
 *.key
 .DS_Store
 Thumbs.db
-docs/
 .venv/
 venv/
 *.log
