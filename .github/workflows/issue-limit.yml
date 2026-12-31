@@ -129,12 +129,16 @@ jobs:
 
 
           def parse_command(body):
-              if not body or "\n" in body.strip():
+              if not body:
                   return None, None
               text = body.strip()
-              low = text.lower()
-              if low in {"/claim", "/assign"}:
+              if not text:
+                  return None, None
+              first_line = text.splitlines()[0].strip()
+              if first_line.lower() in {"/claim", "/assign"}:
                   return "claim", None
+              if "\n" in text:
+                  return None, None
               m = re.match(r"^/(?:wocs-)?approve\s+@?(\S+)\Z", text, re.I)
               if m:
                   candidate = m.group(1)

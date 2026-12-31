@@ -61,7 +61,10 @@ class TestIssueLimitHybridWocs(unittest.TestCase):
         self.assertEqual(mod.parse_command("/approve @a--b"), ("approve_invalid", None))
         self.assertEqual(mod.parse_command("/approve @bad_name!"), ("approve_invalid", None))
         self.assertEqual(mod.parse_command("/approve @foo[bot]"), ("approve_invalid", None))
-        self.assertEqual(mod.parse_command("/claim\nextra text"), (None, None))
+        self.assertEqual(mod.parse_command("/claim\nHi, I'd like to work on this using stdlib."), ("claim", None))
+        self.assertEqual(mod.parse_command("/assign\r\nMy planned approach: ..."), ("claim", None))
+        self.assertEqual(mod.parse_command("/claim extra same line"), (None, None))
+        self.assertEqual(mod.parse_command("/approve @alex-dev\nextra line"), (None, None))
         self.assertEqual(mod.parse_command("can I /claim this?"), (None, None))
 
     def test_registry_parse_and_format(self):
