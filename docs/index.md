@@ -31,6 +31,8 @@ Files scanned: 4  |  Unique findings: 5  |  HIGH: 3  MEDIUM: 2  LOW: 0  INFO: 0
 _Heuristic scan: review each hit in context before acting._
 ```
 
+- `scan_repo.py` also inspects `.der`/`.cer`/`.crt` files and PEM `CERTIFICATE` blocks offline, without OpenSSL, and never parses private keys.
+
 ### 2. Read the 3 buckets
 
 When used inside a coding agent, the skill writes full hits to `pqc-report-full.md` and returns a short 7-block summary sorted into 3 buckets:
@@ -49,7 +51,14 @@ uvx pqc-migration-skill tls https://example.com:443
 ```
 
 
-Testing hybrid `X25519MLKEM768` needs local **OpenSSL 3.5.0+**; older OpenSSL reports `UNTESTABLE_LOCALLY` instead of a false failure. A passing check proves **server capability with this client only**. To measure real client traffic offline, summarize server logs:
+Testing hybrid `X25519MLKEM768` needs local **OpenSSL 3.5.0+**; older OpenSSL reports `UNTESTABLE_LOCALLY` instead of a false failure. A passing check proves **server capability with this client only**.
+To measure real client traffic offline, summarize server logs using the installed CLI:
+
+```bash
+uvx pqc-migration-skill tls-logs /path/to/access.log
+```
+
+For direct use from a repository clone, you can also run the script:
 
 ```bash
 # Default: auto-detect the log format
@@ -62,7 +71,8 @@ python pqc-migration/scripts/summarize_tls_logs.py envoy.jsonl --format envoy --
 python pqc-migration/scripts/summarize_tls_logs.py curves.txt --format plain
 ```
 
-The `pqc-tls-logs` command provides the same summarizer when installed. It reports aggregated counts and percentages only; it never prints raw IP addresses, log lines, headers, or request paths.
+The summarizer reports aggregated counts and percentages only; it never prints raw IP addresses, log lines, headers, or request paths.
+
 
 
 ## Explore the Docs
@@ -123,7 +133,7 @@ Command-only installs still need the `pqc-migration/` skill folder (`SKILL.md`, 
 </details>
 
 <details markdown="1">
-<summary>Output formats, CI baselines, diffs &amp; certificate inspection</summary>
+<summary>Output formats, CI baselines &amp; diffs</summary>
 
 Stdout modes (`--full`, `--json`, `--sarif`, `--cbom`, `--graph`) are mutually exclusive:
 
@@ -141,7 +151,6 @@ pqc-scan . --graph --graph-format mermaid
 pqc-scan . --json-out out/pqc.json --cbom-out out/cbom.json --graph-out out/graph.mmd --sarif-out out/pqc.sarif
 ```
 
-`scan_repo.py` also inspects offline X.509 certificates (`.der`, `.cer`, `.crt`, and PEM `CERTIFICATE` blocks) without OpenSSL and never parses private keys.
 
 Incremental CI gates (`--baseline` and `--write-baseline` are mutually exclusive):
 
