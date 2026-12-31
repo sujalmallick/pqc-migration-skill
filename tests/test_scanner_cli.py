@@ -1362,6 +1362,21 @@ class TestScannerCLI(unittest.TestCase):
             libs_exc = [c for c in json.loads(r_exc.stdout)["components"] if c["type"] == "library"]
             self.assertEqual(libs_exc, [])
 
+    def test_universal_oss_paths_and_not_implemented_jwt_log(self):
+        import scan_repo
+        for p in ("testing/baseconfigs/ca.pem", "src/test_vectors/modp.c", "pkg/test-vectors/tv.go"):
+            self.assertEqual(scan_repo.classify_path(p), "tests", p)
+        for p in ("NEWS", "CHANGES", ".gitignore", ".chglog/config.yml",
+                  ".github/ISSUE_TEMPLATE/config.yml", "man/ipsec.conf.5.in",
+                  "conf/strongswan.conf.5.tail.in", "programs/pluto/libreswan.7.xml",
+                  "README.pod"):
+            self.assertEqual(scan_repo.classify_path(p), "docs", p)
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, "ed.c"), "w", encoding="utf-8") as fh:
+                fh.write('DBG1(DBG_LIB, "EdDSA private key decryption not implemented");\n')
+            findings, _ = scan_repo.scan(d, [])
+            self.assertFalse(any(f["rule"] == "jwt-sig" for f in findings), findings)
+
 
 if __name__ == "__main__":
     unittest.main()

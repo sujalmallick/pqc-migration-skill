@@ -1,6 +1,10 @@
 # Changelog
 
 ## Unreleased
+- **Offline X.509/PEM/DER certificate inspector & pairing/IPsec benchmark (`cert_inspect.py`, `scan_repo.py`, `cbom.py`, `benchmarks/pairing_ipsec_eval.json`)**:
+  - Add pure-stdlib ASN.1/DER/PEM X.509 inspector (`cert_inspect.py`) extracting public-key algorithm, named curve, bit size, `BasicConstraints` CA flag, and NIST Dec 30, 2026 transition tier without OpenSSL or external deps (never parses private keys).
+  - Inspect binary DER certificates (`.der`/`.cer`/`.crt`) and PEM `CERTIFICATE` blocks in `scan_repo.py` (`HIGH` for non-test DSA / RSA `<2048`-bit, `MEDIUM` for non-test `<384`-bit EC CA) and emit CycloneDX 1.6 `assetType="certificate"` with `pqc:cert_*` / `pqc:nist_tier` properties in `cbom.py`.
+  - Benchmark 5 real pairing/IPsec OSS repos (`py_ecc`, `blst`, `gnark-crypto`, `strongswan`, `libreswan` -> `benchmarks/pairing_ipsec_eval.json`): fixed universal `tests`/`docs` path classifications (`testing`, `test_vectors`, `test-vectors`, `man`, `.chglog`, `issue_template`, `news`, `changes`, `.gitignore`, manpage suffixes) and `"not implemented"` `jwt-sig` debug-log FPs (`libreswan` `HIGH` `99 -> 8`, `strongswan` `HIGH` `28 -> 23` / `MEDIUM` `16 -> 11`, `0` SARIF orphans).
 - **USG Dec 30, 2026 Joint Statement & NIST Accelerated Timelines (`scan_repo.py`, `cbom.py`, `graph.py`, `check_tls.py`, `SKILL.md`, `references/replacements.md`)**:
   - Add `HIGH` rules `pairing-ecc` (BLS12-381, BN254, `blst`, `py_ecc`, `ark-bls12-381`, `ark-bn254`, `gnark-crypto`, `@noble/curves/bls12-381`, etc.), `deprecated-dh` (IKE groups 22/23/24, RFC 5114, `modp1024`/`1536`/`2048s256`, Terraform `phase1_dh_group_numbers`), and `dsa-sign` (`ssh-dss`, `SHA*withDSA`, `dsa.Sign`/`Verify`, `openssl dgst -dsa`) with `pos/`/`neg/` fixtures.
   - Escalate `dsa-keygen` to `HIGH` and classify `pairing-ecc`, `deprecated-dh`, `dsa-keygen`, and `dsa-sign` as `urgency="immediate_mitigation"` / `bucket="DO NOW"` in `graph.py`.

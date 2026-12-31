@@ -1,0 +1,332 @@
+{
+  "date": "2026-12-31",
+  "purpose": "Deterministic benchmark of pairing-ecc, deprecated-dh, DSA rules, and offline X.509/PEM/DER cert inspection across pairing-heavy and IPsec-heavy OSS repos.",
+  "repos": [
+    {
+      "repo": "ethereum/py_ecc",
+      "url": "https://github.com/ethereum/py_ecc",
+      "commit": "37dd7b5f424b139b80f14dc50ad4d20cecfcbdc0",
+      "kind": "pairing",
+      "files_scanned": 86,
+      "runtime_s": 0.67,
+      "findings_total": 79,
+      "severity_before": {
+        "HIGH": 36,
+        "MEDIUM": 3,
+        "INFO": 40
+      },
+      "severity_after": {
+        "HIGH": 35,
+        "MEDIUM": 3,
+        "INFO": 41
+      },
+      "rules_all": {
+        "pairing-ecc": 65,
+        "ecc-keygen": 12,
+        "crypto-libs": 2
+      },
+      "rules_src_infra_before": {
+        "pairing-ecc": 36,
+        "ecc-keygen": 4,
+        "crypto-libs": 2
+      },
+      "rules_src_infra_after": {
+        "pairing-ecc": 35,
+        "ecc-keygen": 4,
+        "crypto-libs": 2
+      },
+      "sarif_orphans": [],
+      "certs_parsed": 0,
+      "cbom_cert_assets": 0,
+      "cert_details": [],
+      "cbom_libraries": [],
+      "graph_buckets": {
+        "DO NOW": 35,
+        "PLAN LATER": 3,
+        "KEEP FLEXIBLE": 0,
+        "SKIPPED": 41
+      },
+      "skipped": {}
+    },
+    {
+      "repo": "supranational/blst",
+      "url": "https://github.com/supranational/blst",
+      "commit": "2f0382c48e32e7574451629cb553e1fffa096d4b",
+      "kind": "pairing",
+      "files_scanned": 125,
+      "runtime_s": 1.16,
+      "findings_total": 40,
+      "severity_before": {
+        "HIGH": 23,
+        "MEDIUM": 1,
+        "INFO": 16
+      },
+      "severity_after": {
+        "HIGH": 22,
+        "MEDIUM": 1,
+        "INFO": 17
+      },
+      "rules_all": {
+        "pairing-ecc": 38,
+        "codesign": 1,
+        "crypto-libs": 1
+      },
+      "rules_src_infra_before": {
+        "pairing-ecc": 29,
+        "codesign": 1,
+        "crypto-libs": 1
+      },
+      "rules_src_infra_after": {
+        "pairing-ecc": 28,
+        "codesign": 1,
+        "crypto-libs": 1
+      },
+      "sarif_orphans": [],
+      "certs_parsed": 0,
+      "cbom_cert_assets": 0,
+      "cert_details": [],
+      "cbom_libraries": [],
+      "graph_buckets": {
+        "DO NOW": 22,
+        "PLAN LATER": 1,
+        "KEEP FLEXIBLE": 0,
+        "SKIPPED": 17
+      },
+      "skipped": {
+        "utf16_or_binary": 1
+      }
+    },
+    {
+      "repo": "Consensys/gnark-crypto",
+      "url": "https://github.com/Consensys/gnark-crypto",
+      "commit": "144d2aae8fa426a0a63770081068b4e93a04eadb",
+      "kind": "pairing",
+      "files_scanned": 1964,
+      "runtime_s": 13.22,
+      "findings_total": 1763,
+      "severity_before": {
+        "HIGH": 840,
+        "MEDIUM": 17,
+        "INFO": 906
+      },
+      "severity_after": {
+        "HIGH": 838,
+        "MEDIUM": 17,
+        "INFO": 908
+      },
+      "rules_all": {
+        "pairing-ecc": 1680,
+        "ecc-keygen": 59,
+        "jwt-sig": 23,
+        "crypto-libs": 1
+      },
+      "rules_src_infra_before": {
+        "pairing-ecc": 1185,
+        "ecc-keygen": 41,
+        "jwt-sig": 19,
+        "crypto-libs": 1
+      },
+      "rules_src_infra_after": {
+        "pairing-ecc": 1183,
+        "ecc-keygen": 41,
+        "jwt-sig": 19,
+        "crypto-libs": 1
+      },
+      "sarif_orphans": [],
+      "certs_parsed": 0,
+      "cbom_cert_assets": 0,
+      "cert_details": [],
+      "cbom_libraries": [
+        "golang.org/x/crypto"
+      ],
+      "graph_buckets": {
+        "DO NOW": 838,
+        "PLAN LATER": 17,
+        "KEEP FLEXIBLE": 0,
+        "SKIPPED": 908
+      },
+      "skipped": {
+        "oversized": 1,
+        "utf16_or_binary": 103
+      }
+    },
+    {
+      "repo": "strongswan/strongswan",
+      "url": "https://github.com/strongswan/strongswan",
+      "commit": "b969ce45d05c2905fa0d2fd53f0dead351dc72f7",
+      "kind": "ipsec",
+      "files_scanned": 8423,
+      "runtime_s": 21.98,
+      "findings_total": 835,
+      "severity_before": {
+        "HIGH": 28,
+        "MEDIUM": 16,
+        "INFO": 793
+      },
+      "severity_after": {
+        "HIGH": 23,
+        "MEDIUM": 11,
+        "INFO": 801
+      },
+      "rules_all": {
+        "kex-ecdh": 614,
+        "pqc-present": 135,
+        "deprecated-dh": 33,
+        "jwt-sig": 22,
+        "tls-protocols": 7,
+        "key-files": 5,
+        "tls-groups": 5,
+        "ecc-keygen": 5,
+        "rsa-sign": 5,
+        "rsa-keygen": 4
+      },
+      "rules_src_infra_before": {
+        "pqc-present": 99,
+        "jwt-sig": 24,
+        "kex-ecdh": 22,
+        "deprecated-dh": 14,
+        "tls-protocols": 7,
+        "tls-groups": 4,
+        "ecc-keygen": 4,
+        "rsa-sign": 4,
+        "rsa-keygen": 3,
+        "key-files": 2
+      },
+      "rules_src_infra_after": {
+        "pqc-present": 56,
+        "kex-ecdh": 21,
+        "jwt-sig": 21,
+        "deprecated-dh": 8,
+        "tls-protocols": 7,
+        "tls-groups": 4,
+        "ecc-keygen": 4,
+        "rsa-sign": 4,
+        "key-files": 2,
+        "rsa-keygen": 2
+      },
+      "sarif_orphans": [],
+      "certs_parsed": 1,
+      "cbom_cert_assets": 1,
+      "cert_details": [
+        {
+          "file": "src/libcharon/plugins/load_tester/load_tester_creds.c",
+          "severity": "HIGH",
+          "path_type": "src",
+          "format": "pem",
+          "algorithm": "RSA",
+          "curve": null,
+          "key_bits": 1024,
+          "is_ca": true,
+          "nist_tier": "rsa_legacy_small"
+        }
+      ],
+      "cbom_libraries": [],
+      "graph_buckets": {
+        "DO NOW": 22,
+        "PLAN LATER": 9,
+        "KEEP FLEXIBLE": 3,
+        "SKIPPED": 801
+      },
+      "skipped": {
+        "long_lines": 2,
+        "oversized": 1,
+        "symlink": 1,
+        "utf16_or_binary": 55
+      }
+    },
+    {
+      "repo": "libreswan/libreswan",
+      "url": "https://github.com/libreswan/libreswan",
+      "commit": "5b33d6d26ea67ca8f0aabb077ffbaf3ae14c3380",
+      "kind": "ipsec",
+      "files_scanned": 17204,
+      "runtime_s": 15.53,
+      "findings_total": 362,
+      "severity_before": {
+        "HIGH": 99,
+        "MEDIUM": 29,
+        "INFO": 234
+      },
+      "severity_after": {
+        "HIGH": 8,
+        "MEDIUM": 9,
+        "INFO": 345
+      },
+      "rules_all": {
+        "deprecated-dh": 251,
+        "pqc-present": 38,
+        "rsa-sign": 37,
+        "key-files": 22,
+        "jwt-sig": 10,
+        "rsa-keygen": 3,
+        "ecc-keygen": 1
+      },
+      "rules_src_infra_before": {
+        "deprecated-dh": 100,
+        "pqc-present": 29,
+        "rsa-sign": 24,
+        "key-files": 22,
+        "jwt-sig": 8,
+        "rsa-keygen": 3,
+        "ecc-keygen": 1
+      },
+      "rules_src_infra_after": {
+        "pqc-present": 21,
+        "deprecated-dh": 9,
+        "jwt-sig": 8,
+        "rsa-sign": 6,
+        "ecc-keygen": 1
+      },
+      "sarif_orphans": [],
+      "certs_parsed": 3,
+      "cbom_cert_assets": 3,
+      "cert_details": [
+        {
+          "file": "testing/baseconfigs/all/etc/unbound/unbound_control.pem",
+          "severity": "INFO",
+          "path_type": "tests",
+          "format": "pem",
+          "algorithm": "RSA",
+          "curve": null,
+          "key_bits": 1536,
+          "is_ca": false,
+          "nist_tier": "rsa_legacy_small"
+        },
+        {
+          "file": "testing/baseconfigs/all/etc/unbound/unbound_server.pem",
+          "severity": "INFO",
+          "path_type": "tests",
+          "format": "pem",
+          "algorithm": "RSA",
+          "curve": null,
+          "key_bits": 1536,
+          "is_ca": false,
+          "nist_tier": "rsa_legacy_small"
+        },
+        {
+          "file": "testing/pluto/ikev2-x509-pluto-05-forged/west-alt.crt",
+          "severity": "INFO",
+          "path_type": "tests",
+          "format": "pem",
+          "algorithm": "RSA",
+          "curve": null,
+          "key_bits": 3072,
+          "is_ca": false,
+          "nist_tier": "rsa_2048_plus"
+        }
+      ],
+      "cbom_libraries": [],
+      "graph_buckets": {
+        "DO NOW": 8,
+        "PLAN LATER": 4,
+        "KEEP FLEXIBLE": 5,
+        "SKIPPED": 345
+      },
+      "skipped": {
+        "long_lines": 1,
+        "symlink": 2,
+        "utf16_or_binary": 14
+      }
+    }
+  ]
+}

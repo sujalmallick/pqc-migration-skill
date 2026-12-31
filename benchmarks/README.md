@@ -105,6 +105,22 @@ Deterministic before/after evaluation of `scan_repo.py` (plus `--sarif`, `--cbom
 
 ---
 
+## 4. Pairing-Heavy & IPsec-Heavy OSS Benchmark (2026-12-31)
+
+Deterministic evaluation of `pairing-ecc`, `deprecated-dh`, DSA rules, and offline X.509/PEM/DER certificate inspection across 5 pairing-heavy and IPsec-heavy repos (`benchmarks/pairing_ipsec_eval.json`, `0` SARIF orphans across all 5):
+
+| Repo | Commit | Kind | Files | Runtime | `HIGH` (before → after) | `MEDIUM` (before → after) | Parsed Certs | Notes |
+| :--- | :--- | :--- | ---: | ---: | :---: | :---: | ---: | :--- |
+| `ethereum/py_ecc` | `37dd7b5` | Pairing | 86 | 0.67s | `36 → 35` | `3 → 3` | 0 | `pairing-ecc` `src/infra`: `35` |
+| `supranational/blst` | `2f0382c` | Pairing | 125 | 1.16s | `23 → 22` | `1 → 1` | 0 | `pairing-ecc` `src/infra`: `28` |
+| `Consensys/gnark-crypto` | `144d2aa` | Pairing | 1,964 | 13.22s | `840 → 838` | `17 → 17` | 0 | `pairing-ecc` `src/infra`: `1,183` |
+| `strongswan/strongswan` | `b969ce4` | IPsec | 8,423 | 21.98s | `28 → 23` | `16 → 11` | 1 | Extracted `RSA 1024-bit CA=true` from `load_tester_creds.c:144`; `deprecated-dh` `src/infra`: `14 → 8` |
+| `libreswan/libreswan` | `5b33d6d` | IPsec | 17,204 | 15.53s | `99 → 8` | `29 → 9` | 3 | Extracted 2× `RSA 1536-bit` + 1× `RSA 3072-bit` certs; `deprecated-dh` `src/infra`: `100 → 9` |
+
+Noise reduction came solely from universal OSS conventions (`testing/`, `test_vectors/`, `man/`, `.chglog/`, `issue_template/`, `NEWS`, `CHANGES`, `.gitignore`, manpage suffixes) and `"not implemented"` `jwt-sig` debug-log strings — zero repo-specific hardcoding.
+
+---
+
 ## Historical Evaluation Archive
 
 The experiment records below were moved here from [`../README.md`](../README.md) so the top-level README stays concise while keeping all prior measurements, caveats, and reproducibility details intact.
