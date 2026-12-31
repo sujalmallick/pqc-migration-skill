@@ -220,6 +220,41 @@ class TestIssueLimitHybridWocs(unittest.TestCase):
         }
         self.assertEqual(mod.handle_event(closed_event, "issue_comment"), "skip_closed_or_locked")
 
+    def test_edited_comment_triggers_approve_and_claim(self):
+        with open(ISSUE_LIMIT_YML, encoding="utf-8") as fh:
+            text = fh.read()
+        self.assertIn("types: [created, edited]", text)
+
+        mod = _load_workflow_module(ISSUE_LIMIT_YML, "issue_limit_edited")
+        calls = []
+
+        def fake_api(method, path, payload=None):
+            calls.append((method, path, payload))
+            if method == "GET" and path == "/repos/owner/repo/issues/426":
+                return {"number": 426, "state": "open", "locked": False, "assignees": [], "labels": [{"name": "wocs"}]}
+            if "labels=wocs-registry" in path:
+                return [{"number": 429, "state": "closed", "user": _bot_user(), "body": mod.format_registry_body(set())}]
+            if "assignee=karan" in path:
+                return []
+            return {}
+
+        mod.api = fake_api
+        edited_approve = {
+            "action": "edited",
+            "issue": {"number": 426},
+            "comment": {"user": {"login": "sujalmallick", "type": "User"}, "body": "/approve @karan"},
+        }
+        self.assertEqual(mod.handle_event(edited_approve, "issue_comment"), "approved_assigned")
+        self.assertTrue(any(c[0] == "PATCH" and c[1].endswith("/issues/429") and "@karan" in c[2]["body"] for c in calls))
+        self.assertTrue(any(c[0] == "POST" and c[1].endswith("/issues/426/assignees") and c[2]["assignees"] == ["karan"] for c in calls))
+
+        deleted_event = {
+            "action": "deleted",
+            "issue": {"number": 426},
+            "comment": {"user": {"login": "sujalmallick", "type": "User"}, "body": "/approve @karan"},
+        }
+        self.assertEqual(mod.handle_event(deleted_event, "issue_comment"), "noop")
+
 
 class TestWocsPrGuard(unittest.TestCase):
     def test_workflow_never_checks_out_untrusted_pr(self):

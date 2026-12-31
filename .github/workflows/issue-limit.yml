@@ -4,7 +4,7 @@ on:
   issues:
     types: [assigned]
   issue_comment:
-    types: [created]
+    types: [created, edited]
 
 # SECURITY: Never check out the PR head or interpolate untrusted PR/comment text
 # into shell commands here. Read event data strictly from GITHUB_EVENT_PATH.
@@ -410,7 +410,7 @@ jobs:
                       return "unassigned_limit"
                   return "ok"
 
-              if event_name == "issue_comment" and event.get("action") == "created":
+              if event_name == "issue_comment" and event.get("action") in {"created", "edited"}:
                   comment = event.get("comment") or {}
                   commenter_obj = comment.get("user") or {}
                   requester = commenter_obj.get("login", "")
