@@ -14,6 +14,8 @@ import sys
 
 SKILL_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 COMMANDS_DIR = os.path.join(SKILL_ROOT, "commands")
+# OS, cache and test-run junk that is never part of the skill payload.
+SKIP_NAMES = {"__pycache__", ".pytest_cache", ".DS_Store", "Thumbs.db"}
 
 AGENT_SPECS = {
     "claude": {
@@ -157,11 +159,16 @@ def install_for_agent(agent, dest_root, use_global, dry_run, force):
                 copy_file(sf, os.path.join(target_dir, sub), dry_run, force, target_real)
             for folder in ("references", "scripts"):
                 src_sub = os.path.join(SKILL_ROOT, folder)
+                if _is_reparse_point(src_sub):
+                    raise ValueError(f"refusing symlink source directory: {src_sub}")
                 for dirpath, dirnames, filenames in os.walk(src_sub):
-                    dirnames[:] = sorted(d for d in dirnames if d != "__pycache__")
+                    dirnames[:] = sorted(d for d in dirnames if d not in SKIP_NAMES)
+                    for d in dirnames:
+                        if _is_reparse_point(os.path.join(dirpath, d)):
+                            raise ValueError(f"refusing symlink source directory: {os.path.join(dirpath, d)}")
                     rel_sub = os.path.relpath(dirpath, src_sub)
                     for fn in sorted(filenames):
-                        if fn.endswith(".pyc"):
+                        if fn in SKIP_NAMES or fn.endswith(".pyc"):
                             continue
                         sf = os.path.join(dirpath, fn)
                         if _is_reparse_point(sf):
