@@ -148,7 +148,7 @@ def build_graph(
     findings,
     repo_root,
     files_scanned,
-    skill_version="1.0.1",
+    skill_version="1.1.0",
     lockfiles=None,
     lockfile_deps=None,
     python_edges=None,
@@ -234,7 +234,7 @@ def build_graph(
             nodes[py_e["to"]] = {"id": py_e["to"], "kind": "crypto_rule", "label": py_e["to"][5:]}
         edges.append(py_e)
 
-    edges.sort(key=lambda e: (e["from"], e["relation"], e["to"], e.get("line", 0), e.get("module", ""), e.get("symbol", "")))
+    edges.sort(key=lambda e: (e["from"], e["relation"], e["to"], e.get("line", 0), e.get("module", ""), e.get("symbol", ""), e.get("pqc_status", "")))
     node_list = [nodes[k] for k in sorted(nodes)]
 
     bucket_counts = {"DO NOW": 0, "PLAN LATER": 0, "KEEP FLEXIBLE": 0, "SKIPPED": 0}

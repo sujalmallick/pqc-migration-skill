@@ -375,6 +375,41 @@ class TestGraphAndRisk(unittest.TestCase):
         self.assertIn("pom.xml", mmd)
         self.assertIn("SKIPPED (0)", mmd)
 
+    def test_edge_ordering_is_deterministic_for_same_rule_imports(self):
+        """Issue #405: same file, same rule, several imports_crypto edges."""
+        findings = [
+            {"rule": "rsa-keygen", "category": "key-generation", "severity": "MEDIUM",
+             "confidence": "high", "path_type": "src", "file": "app.py", "line": 3},
+        ]
+        # Deliberately shuffled: line decides first, then module, then symbol.
+        cached = {
+            "app.py": [
+                ("pkg.b", "beta", "rsa-keygen", 9),
+                ("pkg.a", "zeta", "rsa-keygen", 3),
+                ("pkg.c", "gamma", "rsa-keygen", 3),
+                ("pkg.a", "alpha", "rsa-keygen", 3),
+            ],
+        }
+        # Same lockfile and library, so only pqc_status can order these two.
+        deps = [
+            {"ecosystem": "npm", "name": "jsonwebtoken", "version": "9.0.2",
+             "purl": "pkg:npm/jsonwebtoken@9.0.2", "pqc_status": "classical_only",
+             "lockfile": "package-lock.json"},
+            {"ecosystem": "npm", "name": "jsonwebtoken", "version": "9.0.2",
+             "purl": "pkg:npm/jsonwebtoken@9.0.2", "pqc_status": "check_version",
+             "lockfile": "package-lock.json"},
+        ]
+        g = graph.build_graph(findings, ".", 1, lockfile_deps=deps, python_edges=cached)
+        imports = [e for e in g["edges"] if e["relation"] == "imports_crypto"]
+        self.assertEqual(
+            [(e["line"], e["module"], e["symbol"]) for e in imports],
+            [(3, "pkg.a", "alpha"), (3, "pkg.a", "zeta"),
+             (3, "pkg.c", "gamma"), (9, "pkg.b", "beta")],
+        )
+        dep_edges = [e for e in g["edges"] if e["relation"] == "depends_on"]
+        self.assertEqual([e["pqc_status"] for e in dep_edges],
+                         ["check_version", "classical_only"])
+
     def test_usg_dec2026_immediate_mitigation_rules_do_now(self):
         for rule, cat in (
             ("pairing-ecc", "key-exchange"),

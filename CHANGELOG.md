@@ -3,7 +3,13 @@
 ## Unreleased
 - **Offline TLS negotiated-group log summarizer (`summarize_tls_logs.py`, `cli.py`, `pyproject.toml`)**:
   - Add offline privacy-safe `summarize_tls_logs.py` (`pqc-tls-logs` / `pqc-migration-skill tls-logs`) to aggregate negotiated TLS groups from Nginx (`$ssl_curve`), Envoy JSON, HAProxy, and plain logs (counts/percentages only; no raw IPs, rejects symlinks/binary/oversized inputs).
-- **Offline X.509/PEM/DER certificate inspector & pairing/IPsec benchmark (`cert_inspect.py`, `scan_repo.py`, `cbom.py`, `benchmarks/pairing_ipsec_eval.json`)**:
+
+## 1.1.0 — 2026-12-31
+- **Winter of Code Social (WOCS) 2026 onboarding & automation (`#413`, `#414`)**:
+  - Add WOCS 2026 quickstart to `README.md`, plus issue-claiming rules (`/claim`, max 3 open issues/PRs), WOCS label rules, Python 3.8+ setup notes, and explicit AI Policy in `CONTRIBUTING.md`.
+  - Upgrade `.github/workflows/issue-limit.yml` to Hybrid WOCS mode (verified `wocs-registry` allowlist + merged `wocs` PR check + maintainer/mentor `/approve @username` + concurrency serialization) and add `.github/workflows/wocs-pr-guard.yml` (metadata-only `pull_request_target` auto-copy of `wocs` + level labels, typo & assignee-mismatch warnings) with `tests/test_wocs_workflows.py`.
+- **Offline X.509/PEM/DER certificate inspector & pairing/IPsec benchmark (`#404`, `cert_inspect.py`, `scan_repo.py`, `cbom.py`, `benchmarks/pairing_ipsec_eval.json`)**:
+  - Cap binary DER certificate reads in `scan_repo.py` to `cert_inspect.MAX_CERT_BYTES + 1` before calling `parse_der_certificate()`.
   - Add pure-stdlib ASN.1/DER/PEM X.509 inspector (`cert_inspect.py`) extracting public-key algorithm, named curve, bit size, `BasicConstraints` CA flag, and NIST Dec 30, 2026 transition tier without OpenSSL or external deps (never parses private keys).
   - Inspect binary DER certificates (`.der`/`.cer`/`.crt`) and PEM `CERTIFICATE` blocks in `scan_repo.py` (`HIGH` for non-test DSA / RSA `<2048`-bit, `MEDIUM` for non-test `<384`-bit EC CA) and emit CycloneDX 1.6 `assetType="certificate"` with `pqc:cert_*` / `pqc:nist_tier` properties in `cbom.py`.
   - Benchmark 5 real pairing/IPsec OSS repos (`py_ecc`, `blst`, `gnark-crypto`, `strongswan`, `libreswan` -> `benchmarks/pairing_ipsec_eval.json`): fixed universal `tests`/`docs` path classifications (`testing`, `test_vectors`, `test-vectors`, `man`, `.chglog`, `issue_template`, `news`, `changes`, `.gitignore`, manpage suffixes) and `"not implemented"` `jwt-sig` debug-log FPs (`libreswan` `HIGH` `99 -> 8`, `strongswan` `HIGH` `28 -> 23` / `MEDIUM` `16 -> 11`, `0` SARIF orphans).

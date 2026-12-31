@@ -37,7 +37,7 @@ cd pqc-migration-skill
 
 ```yaml
 - uses: actions/checkout@v4  # pin to a full commit SHA in production
-- uses: sujalmallick/pqc-migration-skill@v1.0.1  # pin to a full commit SHA in production
+- uses: sujalmallick/pqc-migration-skill@v1.1.0  # pin to a full commit SHA in production
   with:
     path: "."
     fail-on: "HIGH"
