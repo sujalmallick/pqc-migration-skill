@@ -1249,9 +1249,11 @@ def scan(
             continue
         files_scanned += 1
         pem_certs = cert_inspect.inspect_pem_certificates(text) if "-----BEGIN CERTIFICATE-----" in text else []
-        py_parsed, py_string_lines, py_ast_hits, py_ast_edges = False, set(), [], []
+        py_parsed, py_string_lines, py_ast_hits, py_ast_edges, py_config_sources = False, set(), [], [], {}
         if fn.endswith(".py"):
-            py_parsed, py_string_lines, py_ast_hits, py_ast_edges = ast_python.analyze_python(text)
+            py_parsed, py_string_lines, py_ast_hits, py_ast_edges, py_config_sources = (
+                ast_python.analyze_python_with_config(text)
+            )
         file_has_finding = False
         text_low = text.lower()
         active_rules = [
@@ -1433,6 +1435,15 @@ def scan(
                     file_has_finding = True
                     if hit_snippets is not None:
                         hit_snippets.setdefault((cur_rid, rel_posix), []).append(norm_snip)
+                    def _resolved_cs(rule_id, ln, snip):
+                        if py_parsed and rule_id != "crypto-libs":
+                            ast_cs = py_config_sources.get(ln)
+                            if rule_id in _FIXED_ALG_KEYGEN_RULES and ast_cs == "config":
+                                return classify_config_source(rel, snip, rule_id)
+                            if ast_cs in ("config", "hardcoded"):
+                                return ast_cs
+                        return classify_config_source(rel, snip, rule_id)
+
                     if key not in deduped:
                         rec = {
                             "rule": cur_rid,
@@ -1440,7 +1451,7 @@ def scan(
                             "severity": cur_sev,
                             "confidence": confidence,
                             "path_type": effective_path_type,
-                            "config_source": classify_config_source(rel, snippet, cur_rid),
+                            "config_source": _resolved_cs(cur_rid, lineno, snippet),
                             "file": rel_posix,
                             "line": lineno,
                             "lines": [lineno],
@@ -1460,7 +1471,7 @@ def scan(
                             deduped[key]["confidence"] = confidence
                             deduped[key]["severity"] = cur_sev
                             deduped[key]["path_type"] = effective_path_type
-                            deduped[key]["config_source"] = classify_config_source(rel, snippet, cur_rid)
+                            deduped[key]["config_source"] = _resolved_cs(cur_rid, lineno, snippet)
                             deduped[key]["line"] = lineno
                             deduped[key]["snippet"] = snippet[:140]
                             deduped[key]["note"] = cur_note
@@ -1501,7 +1512,15 @@ def scan(
                         "severity": cur_sev,
                         "confidence": confidence,
                         "path_type": path_type,
-                        "config_source": classify_config_source(rel, snippet, ast_rid),
+                        "config_source": (
+                            py_config_sources[ast_lineno]
+                            if (
+                                ast_rid != "crypto-libs"
+                                and py_config_sources.get(ast_lineno) in ("config", "hardcoded")
+                                and not (ast_rid in _FIXED_ALG_KEYGEN_RULES and py_config_sources[ast_lineno] == "config")
+                            )
+                            else classify_config_source(rel, snippet, ast_rid)
+                        ),
                         "file": rel_posix,
                         "line": ast_lineno,
                         "lines": [ast_lineno],
@@ -1519,7 +1538,11 @@ def scan(
                     if _should_upgrade_finding(deduped[key], confidence, cur_sev):
                         deduped[key]["confidence"] = confidence
                         deduped[key]["severity"] = cur_sev
-                        deduped[key]["config_source"] = classify_config_source(rel, snippet, ast_rid)
+                        deduped[key]["config_source"] = (
+                            py_config_sources[ast_lineno]
+                            if ast_rid != "crypto-libs" and py_config_sources.get(ast_lineno) in ("config", "hardcoded")
+                            else classify_config_source(rel, snippet, ast_rid)
+                        )
                         deduped[key]["line"] = ast_lineno
                         deduped[key]["snippet"] = snippet[:140]
                         deduped[key]["note"] = cur_note

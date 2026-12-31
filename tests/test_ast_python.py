@@ -194,6 +194,130 @@ class TestAstPython(unittest.TestCase):
             rules = {(f["rule"], f["file"]) for f in json.loads(proc.stdout)["findings"]}
             self.assertIn(("jwt-sig", "semi.py"), rules)
 
+    def test_cross_line_config_source_tracking_and_scope_isolation(self):
+        src = (
+            "import os, jwt, ssl\n"
+            "from cryptography.hazmat.primitives.asymmetric import rsa\n"
+            "def from_env(payload, key):\n"
+            "    alg = os.getenv('JWT_ALG')\n"
+            "    return jwt.encode(payload, key, algorithm=alg)\n"
+            "def from_literal(payload, key):\n"
+            "    alg = 'RS256'\n"
+            "    return jwt.encode(payload, key, alg)\n"
+            "def from_config_dict(payload, key, app):\n"
+            "    chosen = app.config['JWT_ALGORITHM']\n"
+            "    return jwt.decode(payload, key, algorithms=[chosen])\n"
+            "def fixed_keygen(settings):\n"
+            "    return rsa.generate_private_key(65537, key_size=settings.KEY_SIZE)\n"
+            "def branch_conflict(payload, key, flag):\n"
+            "    if flag:\n"
+            "        alg = os.getenv('JWT_ALG')\n"
+            "    else:\n"
+            "        alg = 'RS256'\n"
+            "    return jwt.encode(payload, key, algorithm=alg)\n"
+            "def tls_ctx(ctx, settings):\n"
+            "    ver = settings.TLS_MIN_VERSION\n"
+            "    ctx.minimum_version = ver\n"
+            "    ctx.options |= ssl.OP_NO_TLSv1_3\n"
+        )
+        ok, _, _, _, cfg = ast_python.analyze_python_with_config(src)
+        self.assertTrue(ok)
+        self.assertEqual(cfg.get(4), "config")
+        self.assertEqual(cfg.get(5), "config")
+        self.assertEqual(cfg.get(7), "hardcoded")
+        self.assertEqual(cfg.get(8), "hardcoded")
+        self.assertEqual(cfg.get(11), "config")
+        self.assertEqual(cfg.get(13), "hardcoded")
+        self.assertNotIn(19, cfg)  # conflicting if/else stays unknown
+        self.assertEqual(cfg.get(22), "config")
+        self.assertEqual(cfg.get(23), "hardcoded")
+
+        # End-to-end via scan_repo.py: line 5 gets 'config' even though line 5 has no env call.
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, "env_jwt.py"), "w", encoding="utf-8") as fh:
+                fh.write(
+                    "import os, jwt\n"
+                    "def sign(payload, key):\n"
+                    "    alg = os.getenv('JWT_ALG') or 'RS256'\n"
+                    "    return jwt.encode(payload, key, algorithm=alg)\n"
+                )
+            with open(os.path.join(d, "lit_jwt.py"), "w", encoding="utf-8") as fh:
+                fh.write(
+                    "import jwt\n"
+                    "def sign(payload, key):\n"
+                    "    alg = 'RS256'\n"
+                    "    return jwt.encode(payload, key, algorithm=alg)\n"
+                )
+            proc = subprocess.run(
+                [sys.executable, SCAN_SCRIPT, d, "--json"],
+                capture_output=True, text=True, timeout=30,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            by_file = {
+                f["file"]: f["config_source"]
+                for f in json.loads(proc.stdout)["findings"]
+                if f["rule"] == "jwt-sig"
+            }
+            self.assertEqual(by_file["env_jwt.py"], "config")
+            self.assertEqual(by_file["lit_jwt.py"], "hardcoded")
+
+    def test_sibling_function_config_origin_does_not_leak(self):
+        src = (
+            "import os, jwt\n"
+            "def f1(p, k):\n"
+            "    alg = os.getenv('JWT_ALG')\n"
+            "    return jwt.encode(p, k, algorithm=alg)\n"
+            "def f2(p, k, alg):\n"
+            "    return jwt.encode(p, k, algorithm=alg)\n"
+        )
+        ok, _, _, _, cfg = ast_python.analyze_python_with_config(src)
+        self.assertTrue(ok)
+        self.assertEqual(cfg.get(4), "config")
+        self.assertNotIn(6, cfg)
+
+    def test_dict_literal_loop_try_and_mixed_line_edge_cases(self):
+        src = (
+            "import os, jwt\n"
+            "from cryptography.hazmat.primitives.asymmetric import rsa\n"
+            "def dict_lit(p, k):\n"
+            "    opts = {'alg': 'RS256'}\n"
+            "    return jwt.encode(p, k, algorithm=opts['alg'])\n"
+            "def loop_mut(p, k, items):\n"
+            "    alg = 'RS256'\n"
+            "    for _ in items:\n"
+            "        alg = os.getenv('X')\n"
+            "    return jwt.encode(p, k, algorithm=alg)\n"
+            "def try_mut(p, k):\n"
+            "    alg = os.getenv('JWT_ALG')\n"
+            "    try:\n"
+            "        alg = 'RS256'\n"
+            "    except Exception:\n"
+            "        pass\n"
+            "    return jwt.encode(p, k, algorithm=alg)\n"
+        )
+        ok, _, _, _, cfg = ast_python.analyze_python_with_config(src)
+        self.assertTrue(ok)
+        self.assertEqual(cfg.get(5), "hardcoded")
+        self.assertNotIn(10, cfg)
+        self.assertNotIn(17, cfg)
+
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, "mixed.py"), "w", encoding="utf-8") as fh:
+                fh.write(
+                    "import jwt\n"
+                    "from cryptography.hazmat.primitives.asymmetric import rsa\n"
+                    "def f(settings):\n"
+                    "    return rsa.generate_private_key(65537, key_size=settings.KEY_SIZE), jwt.encode({}, 'k', algorithm=settings.ALG or 'RS256')\n"
+                )
+            proc = subprocess.run(
+                [sys.executable, SCAN_SCRIPT, d, "--json"],
+                capture_output=True, text=True, timeout=30,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            by_rule = {f["rule"]: f["config_source"] for f in json.loads(proc.stdout)["findings"]}
+            self.assertEqual(by_rule.get("rsa-keygen"), "hardcoded")
+            self.assertEqual(by_rule.get("jwt-sig"), "config")
+
 
 if __name__ == "__main__":
     unittest.main()
