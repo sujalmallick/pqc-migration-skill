@@ -174,7 +174,7 @@ _GO_ALGO_DISPLAY_MAP = re.compile(r'^\s*"(?:X25519|ssh-rsa)"\s*:\s*(?:"|\{)')
 _GO_CLI_USAGE_FLAG = re.compile(r"^\s*-[A-Za-z][A-Za-z0-9_-]*(?:=\S+)?\s{2,}")
 _RUST_WIRE_CODE_LINE = re.compile(r"=>\s*0x[0-9a-fA-F]+\s*,?")
 _QUOTED_ERROR_JWT = re.compile(
-    r"""["'][^"']*\b(?:failed to parse|cannot load|invalid pkcs|private key as|\bCA\b)[^"']*["']""",
+    r"""["'][^"']*\b(?:failed to parse|cannot load|invalid pkcs|private key as|\bCA\b|not implemented)[^"']*["']""",
     re.IGNORECASE,
 )
 _QUOTED_ERROR_KEX = re.compile(
@@ -501,8 +501,9 @@ def classify_path(rel: str) -> str:
     base = parts[-1]
     if any(seg in ("vendor", "node_modules", "third_party") for seg in parts[:-1]):
         return "vendored"
-    if (any(seg in ("test", "tests", "__tests__", "__mocks__", "__snapshots__", "cypress",
+    if (any(seg in ("test", "tests", "testing", "__tests__", "__mocks__", "__snapshots__", "cypress",
                     "spec", "fixtures", "__fixtures__", "e2e", "testdata", "test-d",
+                    "test_vectors", "test-vectors",
                     "benches", "bogo", "test-ca", "rustls-test", "rustls-provider-test", ".sniffler") for seg in parts[:-1])
             or base == "test-map.json"
             or "make/config/pebble/" in p
@@ -513,10 +514,14 @@ def classify_path(rel: str) -> str:
             or orig_base.endswith(("Test.java", "Tests.java", "Test.cs", "Tests.cs"))
             or base.startswith("test_")):
         return "tests"
-    if (any(seg in ("doc", "docs", "rfcs", "examples", "cookbook", "website", "manual") for seg in parts[:-1])
+    if (any(seg in ("doc", "docs", "rfcs", "examples", "cookbook", "website", "manual",
+                    "man", ".chglog", "issue_template") for seg in parts[:-1])
+            or base in ("news", "changes", ".gitignore")
             or base.startswith(("changelog", "readme", "license", "contributing"))
             or base.endswith(DOC_EXTS)
-            or base.endswith((".svg", ".d.ts", ".schema.json"))):
+            or base.endswith((".svg", ".d.ts", ".schema.json", ".pod",
+                              ".1.in", ".3.in", ".5.in", ".7.in", ".8.in", ".5.tail.in",
+                              ".5.xml", ".7.xml", ".8.xml"))):
         return "docs"
     if (base.startswith(("dockerfile", "containerfile", "docker-compose", "caddyfile", "haproxy"))
             or any(seg in (".github", ".gitlab", "helm", "k8s", "kubernetes", "terraform", "deploy", "infra", "nginx", "envoy") for seg in parts[:-1])
@@ -1183,16 +1188,56 @@ def scan(
     if scripts_dir not in sys.path:
         sys.path.insert(0, scripts_dir)
     import ast_python
+    import cert_inspect
     go_124_cache = {}
     # Dedupe by (rule, file): keep first hit and track occurrence count
     deduped = {}
     files_scanned = 0
+    def _cert_severity(cinfo, ptype):
+        if ptype in ("tests", "docs", "vendored"):
+            return "INFO", "low"
+        tier = cinfo.get("nist_tier")
+        if tier in ("immediate_mitigation", "rsa_legacy_small"):
+            return "HIGH", "high"
+        if tier == "sub384_deprecated" and cinfo.get("is_ca"):
+            return "MEDIUM", "high"
+        return "INFO", "medium"
+
     for path, rel, fn in iter_files(root, excludes, self_dir, pqcignore_rules, pqcignore_hits, skipped, only_files, skipped_files, lockfiles=lockfiles):
+        rel_posix = rel.replace("\\", "/")
+        path_type = classify_path(rel)
         try:
             with open(path, "rb") as f:
                 head = f.read(2048)
                 is_utf16_bom = head.startswith((b"\xff\xfe", b"\xfe\xff"))
                 if not is_utf16_bom and is_binary(head):
+                    if fn.lower().endswith(cert_inspect.DER_CERT_EXTS) and head[:1] == b"\x30":
+                        f.seek(0)
+                        raw_der = f.read()
+                        der_info = cert_inspect.parse_der_certificate(raw_der)
+                        if der_info is not None:
+                            files_scanned += 1
+                            sev, conf = _cert_severity(der_info, path_type)
+                            deduped[("key-files", rel)] = {
+                                "rule": "key-files",
+                                "category": "key-material",
+                                "severity": sev,
+                                "confidence": conf,
+                                "path_type": path_type,
+                                "config_source": "unknown",
+                                "file": rel_posix,
+                                "line": 1,
+                                "lines": [1],
+                                "count": 1,
+                                "snippet": "<binary DER X.509 certificate> [content hidden]",
+                                "note": f"Offline X.509 cert: {der_info['summary']}.",
+                                "cert_info": der_info,
+                            }
+                            if hit_snippets is not None:
+                                hit_snippets.setdefault(("key-files", rel_posix), []).append(
+                                    "<binary DER X.509 certificate> [content hidden]"
+                                )
+                            continue
                     _record_skip(skipped, "utf16_or_binary", skipped_files, rel)
                     continue
                 f.seek(0)
@@ -1202,8 +1247,7 @@ def scan(
             _record_skip(skipped, "permission_error")
             continue
         files_scanned += 1
-        rel_posix = rel.replace("\\", "/")
-        path_type = classify_path(rel)
+        pem_certs = cert_inspect.inspect_pem_certificates(text) if "-----BEGIN CERTIFICATE-----" in text else []
         py_parsed, py_string_lines, py_ast_hits, py_ast_edges = False, set(), [], []
         if fn.endswith(".py"):
             py_parsed, py_string_lines, py_ast_hits, py_ast_edges = ast_python.analyze_python(text)
@@ -1354,6 +1398,18 @@ def scan(
                                 cur_sev = "INFO"
                                 cur_note = "Allows TLS 1.2 fallback; Go 1.24+ still negotiates TLS 1.3 + X25519MLKEM768 by default."
 
+                    matched_cert = None
+                    if cur_rid == "key-files" and pem_certs:
+                        for c in pem_certs:
+                            if c.get("line") == lineno:
+                                matched_cert = {k: v for k, v in c.items() if k != "line"}
+                                break
+                        if matched_cert is not None:
+                            cur_note = f"Offline X.509 cert: {matched_cert['summary']}."
+                            c_sev, _ = _cert_severity(matched_cert, effective_path_type)
+                            if SEV_ORDER[c_sev] < SEV_ORDER[cur_sev]:
+                                cur_sev = c_sev
+
                     # Confidence & downweighting for tests/docs/vendored/comments
                     if effective_path_type in ("tests", "docs", "vendored"):
                         confidence = "low"
@@ -1377,7 +1433,7 @@ def scan(
                     if hit_snippets is not None:
                         hit_snippets.setdefault((cur_rid, rel_posix), []).append(norm_snip)
                     if key not in deduped:
-                        deduped[key] = {
+                        rec = {
                             "rule": cur_rid,
                             "category": cat,
                             "severity": cur_sev,
@@ -1391,6 +1447,9 @@ def scan(
                             "snippet": snippet[:140],
                             "note": cur_note,
                         }
+                        if matched_cert is not None:
+                            rec["cert_info"] = matched_cert
+                        deduped[key] = rec
                     else:
                         deduped[key]["count"] += 1
                         if lineno not in deduped[key]["lines"]:
@@ -1403,6 +1462,11 @@ def scan(
                             deduped[key]["config_source"] = classify_config_source(rel, snippet, cur_rid)
                             deduped[key]["line"] = lineno
                             deduped[key]["snippet"] = snippet[:140]
+                            deduped[key]["note"] = cur_note
+                            if matched_cert is not None:
+                                deduped[key]["cert_info"] = matched_cert
+                        elif matched_cert is not None and "cert_info" not in deduped[key]:
+                            deduped[key]["cert_info"] = matched_cert
                             deduped[key]["note"] = cur_note
         if py_parsed and py_ast_hits:
             rules_by_id = {r[0]: r for r in RULES}
