@@ -5,6 +5,8 @@ description: Step-by-step beginner modules to learn post-quantum cryptography wi
 
 # Learn PQC (Module by Module)
 
+> **Status: In progress.** Modules 1–6 cover the basics; more beginner examples and deep-dive modules are still being added.
+
 New to post-quantum cryptography? Start at **Module 1** and go top to bottom. Each module takes about 2 minutes and uses real examples from `pqc-migration-skill`.
 
 | Module | Topic | Time |
