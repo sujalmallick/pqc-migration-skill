@@ -3,60 +3,58 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>{% if page.title %}{{ page.title }} | {% endif %}{{ site.title }}</title>
+    <meta name="color-scheme" content="dark" />
+    <title>{% if page.title %}{{ page.title | escape }} | {% endif %}{{ site.title | escape }}</title>
     <meta name="description" content="{{ page.description | default: site.description | escape }}" />
-    <meta name="theme-color" content="#0b1020" />
+    <meta name="theme-color" content="#0B1020" />
     <link rel="icon" type="image/png" href="{{ '/assets/pqc-logo.png' | relative_url }}" />
     <link rel="shortcut icon" type="image/png" href="{{ '/assets/pqc-logo.png' | relative_url }}" />
     <link rel="apple-touch-icon" href="{{ '/assets/pqc-logo.png' | relative_url }}" />
     <link rel="stylesheet" href="{{ '/assets/css/style.css' | relative_url }}" />
   </head>
   <body>
+    <a class="skip-link" href="#main">Skip to content</a>
+
     <header class="site-header">
       <div class="container header-inner">
         <a class="brand" href="{{ '/' | relative_url }}">
           <img
             class="brand-logo"
             src="{{ '/assets/pqc-logo.png' | relative_url }}"
-            alt="pqc-migration-skill logo"
-            width="64"
-            height="64"
+            alt=""
+            width="36"
+            height="36"
           />
-          <span class="brand-text">
-            <span class="brand-title">{{ site.title }}</span>
-            <span class="brand-tagline">{{ site.description }}</span>
-          </span>
+          <span class="brand-title">{{ site.title }}</span>
         </a>
-        <div class="header-actions">
-          <a class="btn btn-primary" href="https://pypi.org/project/pqc-migration-skill/">PyPI</a>
-          <a class="btn btn-ghost" href="https://github.com/sujalmallick/pqc-migration-skill">GitHub</a>
-        </div>
+
+        <nav class="site-nav" aria-label="Primary">
+          <a
+            class="nav-link{% if page.url == '/' or page.name == 'index.md' %} is-active{% endif %}"
+            href="{{ '/' | relative_url }}"
+            {% if page.url == '/' or page.name == 'index.md' %}aria-current="page"{% endif %}
+          >Get Started</a>
+          <a
+            class="nav-link{% if page.name == 'benchmarks.md' or page.url contains '/benchmarks' %} is-active{% endif %}"
+            href="{{ '/benchmarks.html' | relative_url }}"
+            {% if page.name == 'benchmarks.md' or page.url contains '/benchmarks' %}aria-current="page"{% endif %}
+          >Benchmarks</a>
+          <a
+            class="nav-link{% if page.name == 'limitations.md' or page.url contains '/limitations' %} is-active{% endif %}"
+            href="{{ '/limitations.html' | relative_url }}"
+            {% if page.name == 'limitations.md' or page.url contains '/limitations' %}aria-current="page"{% endif %}
+          >Limitations &amp; Ref</a>
+          <a
+            class="nav-link nav-link-ext"
+            href="https://github.com/sujalmallick/pqc-migration-skill"
+            rel="noopener"
+          >GitHub</a>
+        </nav>
       </div>
     </header>
 
-    <nav class="site-nav" aria-label="Documentation">
-      <div class="container nav-inner">
-        <a
-          class="nav-link{% if page.url == '/' or page.name == 'index.md' %} is-active{% endif %}"
-          href="{{ '/' | relative_url }}"
-        >How to Use</a>
-        <a
-          class="nav-link{% if page.name == 'benchmarks.md' %} is-active{% endif %}"
-          href="{{ '/benchmarks.html' | relative_url }}"
-        >Benchmarks</a>
-        <a
-          class="nav-link{% if page.name == 'limitations.md' %} is-active{% endif %}"
-          href="{{ '/limitations.html' | relative_url }}"
-        >Limitations &amp; Reference</a>
-        <a
-          class="nav-link"
-          href="https://github.com/sujalmallick/pqc-migration-skill/releases/latest"
-        >Releases</a>
-      </div>
-    </nav>
-
-    <main class="container main-content">
-      <article class="doc-card">
+    <main id="main" class="container main-content">
+      <article class="doc-content">
         {{ content }}
       </article>
     </main>
@@ -68,17 +66,129 @@
             class="footer-logo"
             src="{{ '/assets/pqc-logo.png' | relative_url }}"
             alt=""
-            width="20"
-            height="20"
+            width="18"
+            height="18"
           />
           <span>{{ site.title }} &middot; MIT License &middot; Python 3.8+ stdlib only</span>
         </div>
         <div class="footer-links">
-          <a href="https://github.com/sujalmallick/pqc-migration-skill">Repository</a>
-          <a href="https://pypi.org/project/pqc-migration-skill/">PyPI</a>
-          <a href="https://github.com/sujalmallick/pqc-migration-skill/issues">Issues</a>
+          <a href="https://pypi.org/project/pqc-migration-skill/" rel="noopener">PyPI</a>
+          <a href="https://github.com/sujalmallick/pqc-migration-skill/releases/latest" rel="noopener">Releases</a>
+          <a href="https://github.com/sujalmallick/pqc-migration-skill/issues" rel="noopener">Issues</a>
+          <a href="https://github.com/sujalmallick/pqc-migration-skill" rel="noopener">Repository</a>
         </div>
       </div>
     </footer>
+
+    <script>
+      (function () {
+        var root = document.getElementById("main");
+        if (!root) return;
+
+        function fallbackCopy(text) {
+          var ta = document.createElement("textarea");
+          ta.value = text;
+          ta.setAttribute("readonly", "");
+          ta.style.position = "fixed";
+          ta.style.top = "-9999px";
+          document.body.appendChild(ta);
+          ta.select();
+          var ok = false;
+          try {
+            ok = document.execCommand("copy");
+          } catch (e) {
+            ok = false;
+          }
+          document.body.removeChild(ta);
+          return ok;
+        }
+
+        var pres = root.querySelectorAll("pre");
+        for (var i = 0; i < pres.length; i++) {
+          (function (pre) {
+            var parent = pre.parentElement;
+            if (!parent) return;
+
+            var wrap;
+            if (parent.classList.contains("highlight")) {
+              wrap = parent;
+              wrap.classList.add("code-block");
+            } else if (parent.classList.contains("code-block")) {
+              wrap = parent;
+            } else {
+              wrap = document.createElement("div");
+              wrap.className = "code-block";
+              parent.insertBefore(wrap, pre);
+              wrap.appendChild(pre);
+            }
+
+            if (wrap.querySelector(".copy-btn")) return;
+
+            var btn = document.createElement("button");
+            btn.type = "button";
+            btn.className = "copy-btn";
+            btn.textContent = "Copy";
+            btn.setAttribute("aria-label", "Copy code to clipboard");
+
+            var timer = null;
+            btn.addEventListener("click", function () {
+              var code = pre.querySelector("code");
+              var text = (code ? code.innerText : pre.innerText).replace(/\r?\n$/, "");
+
+              function mark(label, ok) {
+                btn.textContent = label;
+                btn.setAttribute("data-copied", ok ? "true" : "false");
+                btn.setAttribute("aria-label", ok ? "Copied" : "Copy failed");
+                if (timer) window.clearTimeout(timer);
+                timer = window.setTimeout(function () {
+                  btn.textContent = "Copy";
+                  btn.removeAttribute("data-copied");
+                  btn.setAttribute("aria-label", "Copy code to clipboard");
+                }, 1600);
+              }
+
+              if (navigator.clipboard && navigator.clipboard.writeText) {
+                navigator.clipboard.writeText(text).then(
+                  function () {
+                    mark("Copied", true);
+                  },
+                  function () {
+                    var ok = fallbackCopy(text);
+                    mark(ok ? "Copied" : "Failed", ok);
+                  }
+                );
+              } else {
+                var ok = fallbackCopy(text);
+                mark(ok ? "Copied" : "Failed", ok);
+              }
+            });
+
+            wrap.appendChild(btn);
+          })(pres[i]);
+        }
+
+        var tables = root.querySelectorAll("table");
+        for (var t = 0; t < tables.length; t++) {
+          var tbl = tables[t];
+          if (tbl.parentElement && tbl.parentElement.classList.contains("table-wrap")) continue;
+          var tw = document.createElement("div");
+          tw.className = "table-wrap";
+          tbl.parentElement.insertBefore(tw, tbl);
+          tw.appendChild(tbl);
+        }
+
+        var headings = root.querySelectorAll("h2[id], h3[id], h4[id]");
+        for (var h = 0; h < headings.length; h++) {
+          var heading = headings[h];
+          if (heading.querySelector(".heading-anchor")) continue;
+          var a = document.createElement("a");
+          a.className = "heading-anchor";
+          a.href = "#" + heading.id;
+          a.textContent = "#";
+          a.setAttribute("aria-label", "Link to this section");
+          heading.appendChild(a);
+        }
+      })();
+    </script>
   </body>
 </html>
