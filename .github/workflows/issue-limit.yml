@@ -6,33 +6,49 @@ on:
   issue_comment:
     types: [created]
 
+concurrency:
+  group: issue-claim-${{ github.event.issue.number }}
+  cancel-in-progress: false
+
 permissions:
   issues: write
+  pull-requests: read
 
 jobs:
   enforce-limit:
     runs-on: ubuntu-latest
     steps:
-      - name: Enforce max 3 open issues per contributor
+      - name: Enforce issue limits and Hybrid WOCS claim checks
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           MAX_OPEN_ISSUES: "3"
           EXEMPT_USERS: "sujalmallick"
+          MAINTAINER_LOGINS: "sujalmallick"
+          WOCS_LABEL: "wocs"
+          WOCS_REGISTRY_LABEL: "wocs-registry"
+          WOCS_REGISTRY_MARKER: "<!-- wocs-verified-registry -->"
+          WOCS_REGISTER_URL: "https://woc.codesocial.tech"
         run: |
           python3 - <<'PY'
           import json
           import os
+          import re
           import urllib.error
           import urllib.parse
           import urllib.request
 
-          TOKEN = os.environ["GITHUB_TOKEN"]
-          REPO = os.environ["GITHUB_REPOSITORY"]
-          MAX_OPEN = int(os.environ["MAX_OPEN_ISSUES"])
-          EXEMPT = {u.strip().lower() for u in os.environ["EXEMPT_USERS"].split(",") if u.strip()}
+          TOKEN = os.environ.get("GITHUB_TOKEN", "")
+          REPO = os.environ.get("GITHUB_REPOSITORY", "")
+          MAX_OPEN = int(os.environ.get("MAX_OPEN_ISSUES", "3"))
+          EXEMPT = {u.strip().lower() for u in os.environ.get("EXEMPT_USERS", "").split(",") if u.strip()}
+          MAINTAINERS = {u.strip().lower() for u in os.environ.get("MAINTAINER_LOGINS", "").split(",") if u.strip()}
+          WOCS_LABEL = os.environ.get("WOCS_LABEL", "wocs")
+          REGISTRY_LABEL = os.environ.get("WOCS_REGISTRY_LABEL", "wocs-registry")
+          REGISTRY_MARKER = os.environ.get("WOCS_REGISTRY_MARKER", "<!-- wocs-verified-registry -->")
+          REGISTER_URL = os.environ.get("WOCS_REGISTER_URL", "https://woc.codesocial.tech")
+          USERNAME_RX = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$")
+          PENDING_MARKER = "<!-- wocs-claim-pending:{user} -->"
 
-          with open(os.environ["GITHUB_EVENT_PATH"], encoding="utf-8") as f:
-              event = json.load(f)
 
           def api(method, path, payload=None):
               url = f"https://api.github.com{path}"
@@ -50,66 +66,273 @@ jobs:
               )
               try:
                   with urllib.request.urlopen(req, timeout=20) as resp:
-                      body = resp.read().decode("utf-8")
-                      return json.loads(body) if body else {}
+                      raw = resp.read().decode("utf-8")
+                      return json.loads(raw) if raw else {}
               except urllib.error.HTTPError as exc:
-                  raise RuntimeError(f"GitHub API {method} {path} failed ({exc.code}): {exc.read().decode('utf-8', 'replace')}")
+                  detail = exc.read().decode("utf-8", "replace")
+                  raise RuntimeError(f"GitHub API {method} {path} failed ({exc.code}): {detail}")
+
+
+          def is_bot(user):
+              if not user:
+                  return True
+              login = (user.get("login") or "").lower()
+              return user.get("type") == "Bot" or login.endswith("[bot]")
+
+
+          def parse_command(body):
+              if not body or "\n" in body.strip():
+                  return None, None
+              text = body.strip()
+              low = text.lower()
+              if low in {"/claim", "/assign"}:
+                  return "claim", None
+              m = re.match(r"^/(?:wocs-)?approve\s+@?(\S+)$", text, re.I)
+              if m:
+                  candidate = m.group(1)
+                  if USERNAME_RX.match(candidate):
+                      return "approve", candidate
+                  return "approve_invalid", None
+              return None, None
+
+
+          def has_label(issue, label_name):
+              return any((lbl.get("name") or "") == label_name for lbl in issue.get("labels", []))
+
 
           def open_assigned_issues(login):
               q = urllib.parse.urlencode({"state": "open", "assignee": login, "per_page": "100"})
               items = api("GET", f"/repos/{REPO}/issues?{q}")
               return [i for i in items if "pull_request" not in i]
 
+
           def post_comment(number, body):
               api("POST", f"/repos/{REPO}/issues/{number}/comments", {"body": body})
 
-          issue = event.get("issue") or {}
-          if not issue or "pull_request" in issue:
-              raise SystemExit(0)
 
-          number = issue["number"]
-          event_name = os.environ.get("GITHUB_EVENT_NAME", "")
+          def is_maintainer(login):
+              low = login.lower()
+              if low in MAINTAINERS:
+                  return True
+              try:
+                  perm = api("GET", f"/repos/{REPO}/collaborators/{urllib.parse.quote(login, safe='')}/permission")
+              except RuntimeError:
+                  return False
+              return perm.get("permission") in {"admin", "maintain", "write"}
 
-          if event_name == "issues" and event.get("action") == "assigned":
-              assignee = (event.get("assignee") or {}).get("login", "")
-              if not assignee or assignee.lower() in EXEMPT:
-                  raise SystemExit(0)
-              assigned = open_assigned_issues(assignee)
-              if len(assigned) > MAX_OPEN:
-                  api("DELETE", f"/repos/{REPO}/issues/{number}/assignees", {"assignees": [assignee]})
-                  other_refs = ", ".join(f"#{i['number']}" for i in assigned if i["number"] != number)
-                  post_comment(
-                      number,
-                      f"@{assignee} You already have {MAX_OPEN} open issues assigned ({other_refs}). "
-                      f"To keep the queue fair, contributors are limited to **{MAX_OPEN} active issues** at a time. "
-                      "Please finish or unassign an existing issue first.",
+
+          def parse_registry_users(body):
+              users = set()
+              if not body or REGISTRY_MARKER not in body:
+                  return users
+              for line in body.splitlines():
+                  m = re.match(r"^-\s+@([A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?)\s*$", line.strip())
+                  if m:
+                      users.add(m.group(1).lower())
+              return users
+
+
+          def format_registry_body(users):
+              header = (
+                  f"{REGISTRY_MARKER}\n"
+                  "Bot-managed allowlist of verified Winter of Code Social (WOCS) 2026 contributors.\n"
+                  "Maintainers and mentors add users by replying `/approve @username` on a `wocs` issue.\n\n"
+              )
+              items = "\n".join(f"- @{u}" for u in sorted(users))
+              return header + (items + "\n" if items else "")
+
+
+          def find_registry_issue():
+              q = urllib.parse.urlencode({"state": "all", "labels": REGISTRY_LABEL, "per_page": "10"})
+              items = api("GET", f"/repos/{REPO}/issues?{q}")
+              for item in items:
+                  if "pull_request" not in item and REGISTRY_MARKER in (item.get("body") or ""):
+                      return item
+              return None
+
+
+          def load_verified_users():
+              try:
+                  reg = find_registry_issue()
+              except RuntimeError:
+                  return set()
+              if not reg:
+                  return set()
+              return parse_registry_users(reg.get("body") or "")
+
+
+          def save_verified_user(login):
+              low = login.lower()
+              reg = find_registry_issue()
+              if not reg:
+                  created = api(
+                      "POST",
+                      f"/repos/{REPO}/issues",
+                      {
+                          "title": "[WOCS] Verified Contributors Registry (bot-managed)",
+                          "body": format_registry_body({low}),
+                          "labels": [REGISTRY_LABEL],
+                      },
                   )
+                  api("PATCH", f"/repos/{REPO}/issues/{created['number']}", {"state": "closed"})
+                  return True
+              existing = parse_registry_users(reg.get("body") or "")
+              if low in existing:
+                  return False
+              existing.add(low)
+              api(
+                  "PATCH",
+                  f"/repos/{REPO}/issues/{reg['number']}",
+                  {"body": format_registry_body(existing)},
+              )
+              return True
 
-          elif event_name == "issue_comment" and event.get("action") == "created":
-              comment = event.get("comment") or {}
-              body = (comment.get("body") or "").strip().lower()
-              if body not in {"/claim", "/assign"}:
-                  raise SystemExit(0)
-              requester = (comment.get("user") or {}).get("login", "")
-              if not requester:
-                  raise SystemExit(0)
-              current_assignees = [a["login"] for a in issue.get("assignees", [])]
-              if current_assignees and requester not in current_assignees:
-                  holders = ", ".join(f"@{a}" for a in current_assignees)
-                  post_comment(number, f"@{requester} This issue is already assigned to {holders}.")
-                  raise SystemExit(0)
-              if requester in current_assignees:
-                  raise SystemExit(0)
-              if requester.lower() not in EXEMPT:
-                  assigned = open_assigned_issues(requester)
+
+          def has_merged_wocs_pr(login):
+              if not USERNAME_RX.match(login):
+                  return False
+              query = f"repo:{REPO} is:pr is:merged label:{WOCS_LABEL} author:{login}"
+              q = urllib.parse.urlencode({"q": query, "per_page": "1"})
+              try:
+                  res = api("GET", f"/search/issues?{q}")
+              except RuntimeError:
+                  # Fail closed if search API rate-limits or errors.
+                  return False
+              return int(res.get("total_count", 0)) >= 1
+
+
+          def is_wocs_verified(login):
+              low = login.lower()
+              if low in EXEMPT or low in MAINTAINERS:
+                  return True
+              if low in load_verified_users():
+                  return True
+              return has_merged_wocs_pr(login)
+
+
+          def assign_if_allowed(issue, target, is_wocs_issue):
+              number = issue["number"]
+              current = [a["login"] for a in issue.get("assignees", [])]
+              current_low = {a.lower() for a in current}
+              if target.lower() in current_low:
+                  return "already_self"
+              if current:
+                  holders = ", ".join(f"@{a}" for a in current)
+                  post_comment(number, f"@{target} This issue is already assigned to {holders}.")
+                  return "already_other"
+              if target.lower() not in EXEMPT:
+                  assigned = open_assigned_issues(target)
                   if len(assigned) >= MAX_OPEN:
                       refs = ", ".join(f"#{i['number']}" for i in assigned)
                       post_comment(
                           number,
-                          f"@{requester} You already have {len(assigned)} open issues assigned ({refs}). "
+                          f"@{target} You already have {len(assigned)} open issues assigned ({refs}). "
                           f"Contributors can hold at most **{MAX_OPEN} open issues** at once.",
                       )
-                      raise SystemExit(0)
-              api("POST", f"/repos/{REPO}/issues/{number}/assignees", {"assignees": [requester]})
-              post_comment(number, f"Assigned to @{requester}. Please run `python tools/check.py` before opening your PR!")
+                      return "limit_reached"
+              api("POST", f"/repos/{REPO}/issues/{number}/assignees", {"assignees": [target]})
+              extra = (
+                  " Remember to reference this issue (e.g. `Closes #"
+                  + str(number)
+                  + "`) in your PR so `wocs` and level labels are copied automatically."
+                  if is_wocs_issue
+                  else ""
+              )
+              post_comment(
+                  number,
+                  f"Assigned to @{target}. Please run `python tools/check.py` before opening your PR!{extra}",
+              )
+              return "assigned"
+
+
+          def handle_event(event, event_name):
+              issue = event.get("issue") or {}
+              if not issue or "pull_request" in issue:
+                  return "skip_not_issue"
+
+              number = issue["number"]
+
+              if event_name == "issues" and event.get("action") == "assigned":
+                  user = event.get("assignee") or {}
+                  assignee = user.get("login", "")
+                  if is_bot(user) or not assignee or assignee.lower() in EXEMPT:
+                      return "skip_exempt_assign"
+                  assigned = open_assigned_issues(assignee)
+                  if len(assigned) > MAX_OPEN:
+                      api("DELETE", f"/repos/{REPO}/issues/{number}/assignees", {"assignees": [assignee]})
+                      other_refs = ", ".join(f"#{i['number']}" for i in assigned if i["number"] != number)
+                      post_comment(
+                          number,
+                          f"@{assignee} You already have {MAX_OPEN} open issues assigned ({other_refs}). "
+                          f"To keep the queue fair, contributors are limited to **{MAX_OPEN} active issues** at a time. "
+                          "Please finish or unassign an existing issue first.",
+                      )
+                      return "unassigned_limit"
+                  return "ok"
+
+              if event_name == "issue_comment" and event.get("action") == "created":
+                  comment = event.get("comment") or {}
+                  commenter_obj = comment.get("user") or {}
+                  requester = commenter_obj.get("login", "")
+                  if is_bot(commenter_obj) or not requester:
+                      return "skip_bot"
+                  cmd, target = parse_command(comment.get("body") or "")
+                  if not cmd:
+                      return "skip_no_cmd"
+
+                  live_issue = api("GET", f"/repos/{REPO}/issues/{number}")
+                  if live_issue.get("state") != "open" or live_issue.get("locked"):
+                      return "skip_closed_or_locked"
+                  is_wocs = has_label(live_issue, WOCS_LABEL)
+
+                  if cmd == "approve_invalid":
+                      if is_maintainer(requester):
+                          post_comment(number, f"@{requester} Invalid GitHub username. Usage: `/approve @username`")
+                      return "invalid_approve"
+
+                  if cmd == "approve":
+                      if not is_maintainer(requester):
+                          post_comment(number, f"@{requester} Only maintainers and assigned mentors can run `/approve`.")
+                          return "approve_denied"
+                      if target.lower().endswith("[bot]"):
+                          post_comment(number, f"@{requester} Bot accounts cannot be approved for WOCS claims.")
+                          return "approve_bot"
+                      added = save_verified_user(target)
+                      status = assign_if_allowed(live_issue, target, is_wocs)
+                      if status == "already_self" or (added and status != "assigned"):
+                          post_comment(number, f"@{target} is now marked as verified for WOCS 2026 issues.")
+                      return f"approved_{status}"
+
+                  if cmd == "claim":
+                      if is_wocs and not is_wocs_verified(requester):
+                          marker = PENDING_MARKER.format(user=requester.lower())
+                          existing_comments = api("GET", f"/repos/{REPO}/issues/{number}/comments?per_page=100")
+                          if any(marker in (c.get("body") or "") for c in existing_comments):
+                              return "pending_already_posted"
+                          post_comment(
+                              number,
+                              f"{marker}\n"
+                              f"Hi @{requester}! This is a **Winter of Code Social (WOCS) 2026** issue.\n\n"
+                              f"Before claiming, please make sure you are registered at {REGISTER_URL} "
+                              "(unregistered contributors cannot earn leaderboard points).\n\n"
+                              f"A maintainer or mentor will verify and reply `/approve @{requester}` to assign this issue. "
+                              "Once approved once (or after your first merged `wocs` PR here), future `/claim` commands will auto-assign you!",
+                          )
+                          return "pending_verification"
+                      return assign_if_allowed(live_issue, requester, is_wocs)
+
+              return "noop"
+
+
+          def main():
+              event_path = os.environ.get("GITHUB_EVENT_PATH", "")
+              if not event_path:
+                  return
+              with open(event_path, encoding="utf-8") as f:
+                  event = json.load(f)
+              handle_event(event, os.environ.get("GITHUB_EVENT_NAME", ""))
+
+
+          if __name__ == "__main__":
+              main()
           PY
