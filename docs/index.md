@@ -3,15 +3,13 @@ title: Get Started
 description: Find quantum-vulnerable cryptography in your repo in 30 seconds — zero dependencies, Python 3.8+, stdlib only.
 ---
 
-<section class="hero">
-  <h1>Find quantum-vulnerable crypto in 30 seconds</h1>
-  <p class="hero-lead">Zero-dependency Python 3.8+ scanner and coding-agent skill that flags RSA, ECC, DH, and PGP, sorts what to fix first, and checks live TLS 1.3.</p>
-  <pre><code>uvx pqc-migration-skill scan .</code></pre>
-  <div class="hero-actions">
-    <a class="btn btn-primary" href="https://pypi.org/project/pqc-migration-skill/">PyPI</a>
-    <a class="btn btn-ghost" href="https://github.com/sujalmallick/pqc-migration-skill">GitHub</a>
-  </div>
-</section>
+# pqc-migration-skill
+
+Zero-dependency Python 3.8+ scanner and coding-agent skill that flags RSA, ECC, DH, and PGP, sorts what to fix first, and checks live TLS 1.3.
+
+```bash
+uvx pqc-migration-skill scan .
+```
 
 ## 3-Step Quickstart
 
