@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- **Offline TLS negotiated-group log summarizer (`summarize_tls_logs.py`, `cli.py`, `pyproject.toml`)**:
+  - Add offline privacy-safe `summarize_tls_logs.py` (`pqc-tls-logs` / `pqc-migration-skill tls-logs`) to aggregate negotiated TLS groups from Nginx (`$ssl_curve`), Envoy JSON, HAProxy, and plain logs (counts/percentages only; no raw IPs, rejects symlinks/binary/oversized inputs).
 
 ## 1.1.0 — 2026-12-31
 - **Winter of Code Social (WOCS) 2026 onboarding & automation (`#413`, `#414`)**:

@@ -90,6 +90,8 @@ After updating TLS config, verify hybrid negotiation with local OpenSSL 3.5.0+:
 ```bash
 python pqc-migration/scripts/check_tls.py https://your-host:443
 # In CI, pass --strict so OpenSSL < 3.5 (UNTESTABLE_LOCALLY) exits 3 instead of 0
+# Summarize actually negotiated groups from server logs offline (no raw IPs printed)
+python pqc-migration/scripts/summarize_tls_logs.py access.log
 ```
 
 See [docs/index.md](docs/index.md) for `--full`, `--json`, `--sarif`, `--cbom`, `--graph --graph-format mermaid`, `--baseline`, `--write-baseline`, `--diff`, `--exclude`, `--ignore-file`, `--fail-on`, combinable `--*-out` flags, IPv6 bracketing, and `.pqcignore`.
