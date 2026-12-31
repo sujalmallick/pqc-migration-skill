@@ -1,17 +1,17 @@
-/* Clean matte dark documentation theme (VitePress-inspired, single shield-indigo accent from pqc-logo.png) */
+/* Clean matte dark documentation theme (cyan accent matched to pqc-logo.png padlock) */
 :root {
-  --c-bg: #1b1b1f;
-  --c-bg-soft: #202127;
-  --c-bg-code: #161618;
-  --c-border: #2e2e32;
-  --c-border-strong: #3c3f44;
-  --c-text: rgba(255, 255, 245, 0.86);
-  --c-text-muted: rgba(235, 235, 245, 0.62);
-  --c-text-subtle: rgba(235, 235, 245, 0.45);
-  --c-brand: #a8b1ff;
-  --c-brand-soft: rgba(100, 108, 255, 0.14);
-  --c-brand-solid: #3e63dd;
-  --c-green: #3dd68c;
+  --c-bg: #16181d;
+  --c-bg-soft: #1d2027;
+  --c-bg-code: #101216;
+  --c-border: #2a2f3a;
+  --c-border-strong: #3a4150;
+  --c-text: rgba(244, 247, 250, 0.88);
+  --c-text-muted: rgba(214, 224, 236, 0.64);
+  --c-text-subtle: rgba(214, 224, 236, 0.45);
+  --c-brand: #22d3ee;
+  --c-brand-hover: #67e8f9;
+  --c-brand-soft: rgba(34, 211, 238, 0.12);
+  --c-green: #34d399;
   --c-font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --c-font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
 }
@@ -58,7 +58,7 @@ body {
   top: 0;
   z-index: 30;
   height: 64px;
-  background: rgba(27, 27, 31, 0.92);
+  background: rgba(22, 24, 29, 0.92);
   border-bottom: 1px solid var(--c-border);
   backdrop-filter: blur(8px);
 }
@@ -132,6 +132,41 @@ body {
   flex-shrink: 0;
 }
 
+.vp-gh-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--c-text);
+  background: var(--c-bg-soft);
+  border: 1px solid var(--c-border-strong);
+  border-radius: 6px;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: border-color 0.15s ease, color 0.15s ease;
+}
+
+.vp-gh-btn:hover {
+  border-color: var(--c-brand);
+  color: var(--c-brand-hover);
+}
+
+.vp-gh-icon {
+  color: #fbbf24;
+  flex-shrink: 0;
+}
+
+.vp-gh-count {
+  padding-left: 6px;
+  margin-left: 2px;
+  border-left: 1px solid var(--c-border-strong);
+  font-family: var(--c-font-mono);
+  font-size: 12px;
+  color: var(--c-text-muted);
+}
+
 /* Main prose column (direct on matte charcoal canvas, no outer card box) */
 .vp-main {
   flex: 1;
@@ -200,13 +235,13 @@ body {
   font-weight: 500;
   text-decoration: underline;
   text-underline-offset: 2px;
-  text-decoration-color: rgba(168, 177, 255, 0.4);
+  text-decoration-color: rgba(34, 211, 238, 0.38);
   transition: color 0.15s ease, text-decoration-color 0.15s ease;
 }
 
 .vp-doc a:hover {
-  color: #cdd3ff;
-  text-decoration-color: #cdd3ff;
+  color: var(--c-brand-hover);
+  text-decoration-color: var(--c-brand-hover);
 }
 
 .vp-doc strong {
@@ -237,8 +272,8 @@ body {
 .vp-doc code {
   font-family: var(--c-font-mono);
   font-size: 0.875em;
-  background: rgba(101, 117, 133, 0.16);
-  color: var(--c-brand);
+  background: var(--c-brand-soft);
+  color: var(--c-brand-hover);
   padding: 2px 6px;
   border-radius: 4px;
 }
@@ -300,7 +335,7 @@ body {
 .highlight .kd,
 .highlight .kn,
 .highlight .kp,
-.highlight .kr { color: #a8b1ff; }
+.highlight .kr { color: #67e8f9; }
 .highlight .s,
 .highlight .s1,
 .highlight .s2,

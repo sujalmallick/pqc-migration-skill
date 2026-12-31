@@ -7,10 +7,6 @@ description: Find quantum-vulnerable cryptography in your repo in 30 seconds —
 
 Zero-dependency Python 3.8+ scanner and coding-agent skill that flags RSA, ECC, DH, and PGP, sorts what to fix first, and checks live TLS 1.3.
 
-```bash
-uvx pqc-migration-skill scan .
-```
-
 ## 3-Step Quickstart
 
 ### 1. Scan your repo
