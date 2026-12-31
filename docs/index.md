@@ -79,6 +79,7 @@ The summarizer reports aggregated counts and percentages only; it never prints r
 | Guide | What's inside |
 | :--- | :--- |
 | **[Full CLI & CI guide](#more-ways-to-run)** | `pipx`, `git clone`, GitHub Action (`@v1.1.0`), 10 coding agents, SARIF/CBOM/graph, `.pqcignore`, `selftest` |
+| **[Learn PQC](learn.md)** | Plain-English concepts, real before/after code examples, triage buckets, and a 5-question self-check quiz |
 | **[Benchmarks (honest numbers)](benchmarks.md)** | What is measured vs pending, 8-repo unseen scanner check, and the Stage 4 pilot plan |
 | **[Limitations & Reference](limitations.md)** | What this tool does NOT catch, all 21 `RULES` + `tls-groups-pq`, CLI flags, exit codes, and primary standards |
 
