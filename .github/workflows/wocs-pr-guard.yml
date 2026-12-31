@@ -133,7 +133,9 @@ jobs:
                       wocs_issues.append(num)
                       issue_levels.update(lbl for lbl in i_labels if lbl in LEVEL_LABELS)
                       assignees = [a.get("login", "") for a in item.get("assignees", []) if a.get("login")]
-                      if assignees and author.lower() not in {a.lower() for a in assignees}:
+                      if not assignees:
+                          mismatch_warnings.append(f"Issue #{num} has no assignee yet — please claim it on the issue before merging.")
+                      elif author.lower() not in {a.lower() for a in assignees}:
                           holders = ", ".join(f"@{a}" for a in assignees)
                           mismatch_warnings.append(f"Issue #{num} is assigned to {holders}, not @{author}.")
 
@@ -185,8 +187,7 @@ jobs:
                   f"- Difficulty label: {level_display}",
               ]
               lines.extend(notes)
-              if has_problem:
-                  lines.append(f"\n_Contributors must be registered at {REGISTER_URL}. Labels must be finalized **before** merging._")
+              lines.append(f"\n_Contributors must be registered at {REGISTER_URL}. Labels must be finalized **before** merging._")
               upsert_comment(pr_number, "\n".join(lines))
               return "warn" if has_problem else "ready"
 
