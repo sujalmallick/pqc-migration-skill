@@ -23,7 +23,7 @@ DEFAULT_MAX_BYTES = 50_000_000
 MAX_LINE_LEN = 16_384
 
 _GROUP_KV_RX = re.compile(
-    r"(?i)\b(?:ssl_fc_curve|ssl_curve|tls_group|negotiated_group|curve)\s*=\s*\"?([^\"\s,;]+)\"?"
+    r"(?i)\b(?:ssl_fc_curve|ssl_curve|tls_group|negotiated_group|curve)\s*[:=]\s*\"?([^\"\s,;]+)\"?"
 )
 _SAFE_GROUP_RX = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 _HEX_GROUP_MAP = {
@@ -35,6 +35,8 @@ _HEX_GROUP_MAP = {
     "0x0100": "ffdhe2048",
     "0x0101": "ffdhe3072",
     "0x0102": "ffdhe4096",
+    "0x0103": "ffdhe6144",
+    "0x0104": "ffdhe8192",
     "0x11ec": "X25519MLKEM768",
     "0x11eb": "SecP256r1MLKEM768",
     "0x11ed": "SecP384r1MLKEM1024",

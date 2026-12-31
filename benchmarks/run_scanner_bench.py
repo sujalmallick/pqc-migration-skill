@@ -18,43 +18,150 @@ Example:
 import argparse
 import json
 import os
+import re
 import statistics
 import subprocess  # allowlist: runs local git clone/fetch and scan_repo.py with shell=False
 import sys
 import time
+from urllib.parse import urlsplit
+
+GIT_TIMEOUT_S = 60
+NAME_RX = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
+COMMIT_RX = re.compile(r"[0-9a-fA-F]{7,40}")
+
+
+class ManifestError(ValueError):
+    """A pinned-repo manifest entry is unsafe or malformed."""
+
+
+def _is_within(root, path):
+    try:
+        return os.path.commonpath([root, path]) == root
+    except ValueError:  # different drives on Windows
+        return False
+
+
+def _validate_name(name, clones_dir):
+    """Reject names that are not plain slugs or that escape clones_dir."""
+    if not isinstance(name, str) or not name:
+        raise ManifestError("name must be a non-empty string")
+    if not NAME_RX.fullmatch(name):
+        raise ManifestError(
+            f"name must be a slug of letters, digits, '.', '_' and '-' (got {name!r})"
+        )
+    root = os.path.realpath(clones_dir)
+    dest = os.path.realpath(os.path.join(root, name))
+    if dest == root or not _is_within(root, dest):
+        raise ManifestError(f"name resolves outside --clones-dir (got {name!r})")
+    return name
+
+
+def _validate_url(url):
+    """Allow plain https:// clone URLs only: no file://, ext::, scp-like or credentials."""
+    if not isinstance(url, str) or not url:
+        raise ManifestError("url must be a non-empty string")
+    if any(ch.isspace() or ord(ch) < 0x20 or ord(ch) == 0x7F for ch in url):
+        raise ManifestError(f"url must not contain whitespace or control characters (got {url!r})")
+    if "\\" in url:
+        raise ManifestError(f"url must not contain backslashes (got {url!r})")
+    parts = urlsplit(url)
+    if parts.scheme != "https":
+        raise ManifestError(f"url must use https:// (got {url!r})")
+    if not parts.hostname:
+        raise ManifestError(f"url must name a host (got {url!r})")
+    if parts.username or parts.password:
+        raise ManifestError(f"url must not embed credentials (got {url!r})")
+    return url
+
+
+def _validate_commit(commit):
+    """Reject anything that is not a hex SHA, so option-like values cannot reach git."""
+    if not isinstance(commit, str):
+        raise ManifestError("commit must be a string")
+    if not COMMIT_RX.fullmatch(commit):
+        raise ManifestError(f"commit must be a 7-40 character hex SHA (got {commit!r})")
+    return commit
+
+
+def _validate_entry(name, url, commit, clones_dir):
+    return (
+        _validate_name(name, clones_dir),
+        _validate_url(url),
+        _validate_commit(commit),
+    )
+
+
+def _git_label(args):
+    """Name a git command briefly ("git fetch"), so error text is not eaten by the path."""
+    parts = ["git"]
+    skip_next = False
+    for arg in args[1:]:
+        if skip_next:
+            skip_next = False
+            continue
+        if arg == "-C":
+            skip_next = True
+            continue
+        if arg.startswith("-"):
+            continue
+        parts.append(arg)
+        break
+    return " ".join(parts)
+
+
+def _git(args, timeout_s=GIT_TIMEOUT_S):
+    """Run one git command; return (stdout, error message or None). Never raises."""
+    label = _git_label(args)
+    try:
+        proc = subprocess.run(
+            args, capture_output=True, text=True, timeout=timeout_s, shell=False
+        )
+    except subprocess.TimeoutExpired:  # allowlist: report a hung git instead of aborting the suite
+        return None, f"{label} timed out after {timeout_s}s"
+    except OSError as exc:
+        return None, f"{label} could not start: {exc}"
+    if proc.returncode != 0:
+        lines = (proc.stderr or proc.stdout or "").strip().splitlines()
+        detail = lines[-1][:200] if lines else "no output"
+        return None, f"{label} exit {proc.returncode}: {detail}"
+    return proc.stdout, None
 
 
 def _clone_pinned(clones_dir, name, url, commit):
+    try:
+        name, url, commit = _validate_entry(name, url, commit, clones_dir)
+    except ManifestError as exc:
+        return None, f"invalid manifest entry: {exc}"
     dest = os.path.join(clones_dir, name)
     git_dir = os.path.join(dest, ".git")
+    os.makedirs(dest, exist_ok=True)
     if os.path.isdir(git_dir):
         os.makedirs(os.path.join(git_dir, "refs"), exist_ok=True)
-        head = subprocess.run(
-            ["git", "-C", dest, "rev-parse", "HEAD"], capture_output=True, text=True
-        ).stdout.strip()
-        if head == commit:
+        # A failed rev-parse is not fatal: fall through and fetch the pinned commit.
+        head, _ = _git(["git", "-C", dest, "rev-parse", "HEAD"])
+        if head and head.strip() == commit:
             return dest, None
-    os.makedirs(dest, exist_ok=True)
-    if not os.path.isdir(git_dir):
-        subprocess.run(["git", "init", dest], check=True, capture_output=True)
-        subprocess.run(["git", "-C", dest, "remote", "add", "origin", url], check=True, capture_output=True)
-    proc = subprocess.run(
-        ["git", "-C", dest, "fetch", "--depth", "1", "origin", commit],
-        capture_output=True, text=True, timeout=180,
-    )
-    if proc.returncode != 0:
-        proc = subprocess.run(
-            ["git", "-C", dest, "fetch", "--filter=blob:none", "origin"],
-            capture_output=True, text=True, timeout=240,
-        )
-        if proc.returncode != 0:
-            return None, f"fetch failed: {proc.stderr.strip()[:200]}"
-    co = subprocess.run(
-        ["git", "-C", dest, "checkout", "--force", commit],
-        capture_output=True, text=True, timeout=120,
-    )
-    if co.returncode != 0:
-        return None, f"checkout failed: {co.stderr.strip()[:200]}"
+        # A reused cache dir can point at another remote; repoint it at the pinned url.
+        current, _ = _git(["git", "-C", dest, "remote", "get-url", "origin"])
+        if current is None or current.strip() != url:
+            _, err = _git(["git", "-C", dest, "remote", "set-url", "origin", url])
+            if err:
+                return None, f"remote set-url failed: {err}"
+    else:
+        _, err = _git(["git", "init", dest])
+        if err:
+            return None, f"init failed: {err}"
+        _, err = _git(["git", "-C", dest, "remote", "add", "origin", url])
+        if err:
+            return None, f"remote add failed: {err}"
+    _, fetch_err = _git(["git", "-C", dest, "fetch", "--depth", "1", "origin", commit], 180)
+    if fetch_err:
+        _, fetch_err = _git(["git", "-C", dest, "fetch", "--filter=blob:none", "origin"], 240)
+        if fetch_err:
+            return None, f"fetch failed: {fetch_err[:200]}"
+    _, co_err = _git(["git", "-C", dest, "checkout", "--force", commit], 120)
+    if co_err:
+        return None, f"checkout failed: {co_err[:200]}"
     return dest, None
 
 
@@ -131,14 +238,34 @@ def main():
 
     with open(args.manifest, encoding="utf-8") as fh:
         repos = json.load(fh)
+    if not isinstance(repos, list):
+        ap.error("manifest must be a JSON list of {name, url, commit} objects")
     if args.only:
         want = set(args.only)
-        repos = [r for r in repos if r["name"] in want]
+        repos = [r for r in repos if isinstance(r, dict) and r.get("name") in want]
     os.makedirs(args.clones_dir, exist_ok=True)
 
     summary = []
     for entry in repos:
-        name, url, commit = entry["name"], entry["url"], entry["commit"]
+        raw_name = entry.get("name") if isinstance(entry, dict) else None
+        raw_commit = entry.get("commit") if isinstance(entry, dict) else None
+        label = raw_name if isinstance(raw_name, str) and raw_name else "?"
+        try:
+            if not isinstance(entry, dict):
+                raise ManifestError("entry must be an object with name, url and commit")
+            name, url, commit = _validate_entry(
+                entry.get("name"), entry.get("url"), entry.get("commit"), args.clones_dir
+            )
+        except ManifestError as exc:
+            print(f"[{label}] SKIP: invalid manifest entry: {exc}", flush=True)
+            summary.append(
+                {
+                    "name": label,
+                    "commit": str(raw_commit)[:8] if isinstance(raw_commit, str) else "",
+                    "error": f"invalid manifest entry: {exc}",
+                }
+            )
+            continue
         print(f"[{name}] {commit[:8]}...", flush=True)
         dest, err = _clone_pinned(args.clones_dir, name, url, commit)
         if err:
