@@ -4,6 +4,10 @@ on:
   pull_request_target:
     types: [opened, reopened, edited, labeled, unlabeled, ready_for_review]
 
+# SECURITY: pull_request_target runs with write permissions.
+# NEVER check out the PR head, add third-party actions, or interpolate
+# PR title/body/comments into shell commands here. Metadata/API calls only.
+
 concurrency:
   group: wocs-pr-guard-${{ github.event.pull_request.number }}
   cancel-in-progress: true
@@ -16,11 +20,15 @@ jobs:
   guard-labels:
     runs-on: ubuntu-latest
     steps:
-      - name: Sync and verify WOCS labels on PRs (metadata only, no checkout)
+      - name: Verify WOCS contributor and sync labels on PRs (metadata only, no checkout)
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          EXEMPT_USERS: "sujalmallick"
+          MAINTAINER_LOGINS: "sujalmallick"
           WOCS_LABEL: "wocs"
           LEVEL_LABELS: "level 1,level 2,level 3"
+          WOCS_REGISTRY_LABEL: "wocs-registry"
+          WOCS_REGISTRY_MARKER: "<!-- wocs-verified-registry -->"
           WOCS_REGISTER_URL: "https://woc.codesocial.tech"
         run: |
           python3 - <<'PY'
@@ -28,18 +36,29 @@ jobs:
           import os
           import re
           import urllib.error
+          import urllib.parse
           import urllib.request
 
-          TOKEN = os.environ.get("GITHUB_TOKEN", "")
-          REPO = os.environ.get("GITHUB_REPOSITORY", "")
+          TOKEN = os.environ["GITHUB_TOKEN"]
+          if not TOKEN:
+              raise RuntimeError("GITHUB_TOKEN is empty")
+          REPO = os.environ["GITHUB_REPOSITORY"]
+          EXEMPT = {u.strip().lower() for u in os.environ.get("EXEMPT_USERS", "").split(",") if u.strip()}
+          MAINTAINERS = {u.strip().lower() for u in os.environ.get("MAINTAINER_LOGINS", "").split(",") if u.strip()}
           WOCS_LABEL = os.environ.get("WOCS_LABEL", "wocs")
           LEVEL_LABELS = [x.strip() for x in os.environ.get("LEVEL_LABELS", "level 1,level 2,level 3").split(",") if x.strip()]
           VALID_WOCS = {WOCS_LABEL} | set(LEVEL_LABELS)
           VALID_WOCS_NORM = {re.sub(r"\s+", "", x.lower()) for x in VALID_WOCS}
+          REGISTRY_LABEL = os.environ.get("WOCS_REGISTRY_LABEL", "wocs-registry")
+          REGISTRY_MARKER = os.environ.get("WOCS_REGISTRY_MARKER", "<!-- wocs-verified-registry -->")
           REGISTER_URL = os.environ.get("WOCS_REGISTER_URL", "https://woc.codesocial.tech")
+          NON_WOCS_URL = f"https://github.com/{REPO}/issues?q=is%3Aissue+is%3Aopen+-label%3Awocs+no%3Aassignee"
+          USERNAME_RX = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}\Z")
           MARKER = "<!-- wocs-pr-guard -->"
           CLOSE_REF_RX = re.compile(r"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s+#(\d+)\b", re.I)
           MAX_LINKED_ISSUES = 10
+          MAX_PAGES = 10
+          TRUSTED_BOT_LOGIN = "github-actions[bot]"
 
 
           def api(method, path, payload=None):
@@ -65,11 +84,94 @@ jobs:
                   raise RuntimeError(f"GitHub API {method} {path} failed ({exc.code}): {detail}")
 
 
+          def api_get_paginated(base_path, params=None):
+              out = []
+              base_params = dict(params or {})
+              base_params["per_page"] = "100"
+              for page in range(1, MAX_PAGES + 1):
+                  base_params["page"] = str(page)
+                  q = urllib.parse.urlencode(base_params)
+                  batch = api("GET", f"{base_path}?{q}")
+                  if not isinstance(batch, list) or not batch:
+                      break
+                  out.extend(batch)
+                  if len(batch) < 100:
+                      break
+              return out
+
+
           def is_bot(user):
               if not user:
                   return True
               login = (user.get("login") or "").lower()
               return user.get("type") == "Bot" or login.endswith("[bot]")
+
+
+          def is_trusted_bot_comment(comment):
+              user = comment.get("user") or {}
+              return user.get("type") == "Bot" and (user.get("login") or "").lower() == TRUSTED_BOT_LOGIN
+
+
+          def is_trusted_registry_author(item):
+              user = item.get("user") or {}
+              login = (user.get("login") or "").lower()
+              if user.get("type") == "Bot" and login == TRUSTED_BOT_LOGIN:
+                  return True
+              return login in MAINTAINERS
+
+
+          def parse_registry_users(body):
+              users = set()
+              if not body or REGISTRY_MARKER not in body:
+                  return users
+              for line in body.splitlines():
+                  m = re.match(r"^-\s+@([A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38})\s*\Z", line.strip())
+                  if m:
+                      users.add(m.group(1).lower())
+              return users
+
+
+          def load_verified_users():
+              try:
+                  items = api_get_paginated(
+                      f"/repos/{REPO}/issues",
+                      {"state": "closed", "labels": REGISTRY_LABEL},
+                  )
+              except RuntimeError:
+                  return set()
+              matches = [
+                  item
+                  for item in items
+                  if "pull_request" not in item
+                  and item.get("state") == "closed"
+                  and is_trusted_registry_author(item)
+                  and REGISTRY_MARKER in (item.get("body") or "")
+              ]
+              if not matches:
+                  return set()
+              matches.sort(key=lambda i: i.get("number", 0))
+              return parse_registry_users(matches[0].get("body") or "")
+
+
+          def has_merged_wocs_pr(login):
+              if not USERNAME_RX.match(login):
+                  return False
+              query = f"repo:{REPO} is:pr is:merged label:{WOCS_LABEL} author:{login}"
+              q = urllib.parse.urlencode({"q": query, "per_page": "1"})
+              try:
+                  res = api("GET", f"/search/issues?{q}")
+              except RuntimeError:
+                  return False
+              return int(res.get("total_count", 0)) >= 1
+
+
+          def is_wocs_verified(login):
+              low = login.lower()
+              if low in EXEMPT or low in MAINTAINERS:
+                  return True
+              if low in load_verified_users():
+                  return True
+              return has_merged_wocs_pr(login)
 
 
           def parse_linked_issues(body):
@@ -96,8 +198,11 @@ jobs:
 
 
           def upsert_comment(pr_number, body):
-              existing = api("GET", f"/repos/{REPO}/issues/{pr_number}/comments?per_page=100")
-              found = next((c for c in existing if MARKER in (c.get("body") or "")), None)
+              existing = api_get_paginated(f"/repos/{REPO}/issues/{pr_number}/comments")
+              found = next(
+                  (c for c in existing if is_trusted_bot_comment(c) and MARKER in (c.get("body") or "")),
+                  None,
+              )
               if found:
                   api("PATCH", f"/repos/{REPO}/issues/comments/{found['id']}", {"body": body})
               else:
@@ -115,8 +220,14 @@ jobs:
 
               pr_number = pr["number"]
               pr_labels = {lbl.get("name", "") for lbl in pr.get("labels", []) if lbl.get("name")}
-              linked_nums = parse_linked_issues(pr.get("body") or "")
+              if "non-wocs" in pr_labels:
+                  upsert_comment(
+                      pr_number,
+                      f"{MARKER}\n### Regular (non-WOCS) PR\nMarked `non-wocs` by a maintainer — no WOCS points applied.",
+                  )
+                  return "non_wocs_override"
 
+              linked_nums = parse_linked_issues(pr.get("body") or "")
               wocs_issues = []
               issue_levels = set()
               mismatch_warnings = []
@@ -126,7 +237,7 @@ jobs:
                       item = api("GET", f"/repos/{REPO}/issues/{num}")
                   except RuntimeError:
                       continue
-                  if not item or "pull_request" in item:
+                  if not item or "pull_request" in item or item.get("state") != "open":
                       continue
                   i_labels = {lbl.get("name", "") for lbl in item.get("labels", []) if lbl.get("name")}
                   if WOCS_LABEL in i_labels:
@@ -134,7 +245,7 @@ jobs:
                       issue_levels.update(lbl for lbl in i_labels if lbl in LEVEL_LABELS)
                       assignees = [a.get("login", "") for a in item.get("assignees", []) if a.get("login")]
                       if not assignees:
-                          mismatch_warnings.append(f"Issue #{num} has no assignee yet — please claim it on the issue before merging.")
+                          mismatch_warnings.append(f"Issue #{num} has no assignee yet.")
                       elif author.lower() not in {a.lower() for a in assignees}:
                           holders = ", ".join(f"@{a}" for a in assignees)
                           mismatch_warnings.append(f"Issue #{num} is assigned to {holders}, not @{author}.")
@@ -143,6 +254,21 @@ jobs:
               is_wocs_pr = (WOCS_LABEL in pr_labels) or bool(wocs_issues) or bool(typo_labels)
               if not is_wocs_pr:
                   return "not_wocs"
+
+              verified = is_wocs_verified(author)
+              if not verified:
+                  refs = ", ".join(f"#{n}" for n in wocs_issues) if wocs_issues else "this PR"
+                  extra = "".join(f"\n- Note: {w}" for w in mismatch_warnings)
+                  lines = [
+                      MARKER,
+                      "### 👋 WOCS Check — Quick Confirmation Needed",
+                      f"\nThanks for opening this PR, @{author}! It touches a **WOCS 2026** issue ({refs}), and your account isn't verified for WOCS yet.",
+                      f"\n- **In WOCS?** Register at {REGISTER_URL} and reply below. A maintainer will run `/approve @{author}` to verify you and sync labels for leaderboard credit.",
+                      f"- **Not in WOCS?** No problem — you're still welcome! A maintainer can review this as a regular PR (no WOCS points). Next time, browse open unassigned [non-`wocs` issues]({NON_WOCS_URL}) (some issues are marked `needs-maintainer-benchmark`).",
+                      f"\n_Maintainer: auto-copying `wocs`/level labels is held until verified — reply `/approve @{author}` if eligible, or add `non-wocs` to review as a regular PR._{extra}",
+                  ]
+                  upsert_comment(pr_number, "\n".join(lines))
+                  return "unverified"
 
               labels_to_add = []
               if wocs_issues and WOCS_LABEL not in pr_labels:
@@ -175,16 +301,18 @@ jobs:
                   many = ", ".join(f"`{lbl}`" for lbl in current_levels)
                   notes.append(f"- Multiple difficulty labels present ({many}). Keep **only one** before merging.")
               for warn in mismatch_warnings:
-                  notes.append(f"- Assignee mismatch: {warn}")
+                  notes.append(f"- Assignee note: {warn}")
 
               has_problem = bool(typo_labels or len(current_levels) != 1 or mismatch_warnings)
-              header = "### ⚠️ WOCS PR Label Check — Action Needed" if has_problem else "### ✅ WOCS PR Label Check — Ready"
+              header = "### ⚠️ WOCS PR Check — Action Needed" if has_problem else "### ✅ WOCS PR Check — Ready"
               level_display = ", ".join(f"`{lbl}`" for lbl in current_levels) if current_levels else "*(missing)*"
+              refs = ", ".join(f"#{n}" for n in wocs_issues) if wocs_issues else "manual label"
               lines = [
                   MARKER,
                   header,
                   f"- Program label: {'`wocs`' if WOCS_LABEL in pr_labels else '*(missing `wocs`)*'}",
                   f"- Difficulty label: {level_display}",
+                  f"- Verified contributor: @{author} · Linked issue: {refs}",
               ]
               lines.extend(notes)
               lines.append(f"\n_Contributors must be registered at {REGISTER_URL}. Labels must be finalized **before** merging._")

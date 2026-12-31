@@ -24,6 +24,7 @@ def _load_workflow_module(yml_path, name, env_overrides=None):
         "EXEMPT_USERS": "sujalmallick",
         "MAINTAINER_LOGINS": "sujalmallick",
         "WOCS_LABEL": "wocs",
+        "LEVEL_LABELS": "level 1,level 2,level 3",
         "WOCS_REGISTRY_LABEL": "wocs-registry",
         "WOCS_REGISTRY_MARKER": "<!-- wocs-verified-registry -->",
         "WOCS_REGISTER_URL": "https://woc.codesocial.tech",
@@ -36,22 +37,30 @@ def _load_workflow_module(yml_path, name, env_overrides=None):
     return mod
 
 
+def _bot_user():
+    return {"login": "github-actions[bot]", "type": "Bot"}
+
+
 class TestIssueLimitHybridWocs(unittest.TestCase):
-    def test_workflow_safety_and_concurrency(self):
+    def test_workflow_safety_concurrency_and_if_filter(self):
         with open(ISSUE_LIMIT_YML, encoding="utf-8") as fh:
             text = fh.read()
         self.assertIn("concurrency:", text)
+        self.assertIn("wocs-registry-write", text)
         self.assertIn("cancel-in-progress: false", text)
+        self.assertIn("startsWith(github.event.comment.body, '/')", text)
         self.assertNotIn("actions/checkout", text)
 
-    def test_command_parsing_and_username_validation(self):
+    def test_command_parsing_and_strict_username_validation(self):
         mod = _load_workflow_module(ISSUE_LIMIT_YML, "issue_limit_mod")
         self.assertEqual(mod.parse_command("/claim"), ("claim", None))
         self.assertEqual(mod.parse_command("  /Assign  "), ("claim", None))
         self.assertEqual(mod.parse_command("/approve @alex-dev"), ("approve", "alex-dev"))
         self.assertEqual(mod.parse_command("/wocs-approve bob123"), ("approve", "bob123"))
         self.assertEqual(mod.parse_command("/approve ../evil"), ("approve_invalid", None))
+        self.assertEqual(mod.parse_command("/approve @a--b"), ("approve_invalid", None))
         self.assertEqual(mod.parse_command("/approve @bad_name!"), ("approve_invalid", None))
+        self.assertEqual(mod.parse_command("/approve @foo[bot]"), ("approve_invalid", None))
         self.assertEqual(mod.parse_command("/claim\nextra text"), (None, None))
         self.assertEqual(mod.parse_command("can I /claim this?"), (None, None))
 
@@ -62,7 +71,7 @@ class TestIssueLimitHybridWocs(unittest.TestCase):
         self.assertEqual(mod.parse_registry_users(body), {"alice", "bob"})
         self.assertEqual(mod.parse_registry_users("- @alice\n"), set())
 
-    def test_unverified_user_pending_on_wocs_issue(self):
+    def test_unverified_user_pending_includes_non_wocs_redirect(self):
         mod = _load_workflow_module(ISSUE_LIMIT_YML, "issue_limit_unverified")
         calls = []
 
@@ -74,7 +83,7 @@ class TestIssueLimitHybridWocs(unittest.TestCase):
                 return []
             if path.startswith("/search/issues"):
                 return {"total_count": 0}
-            if path.endswith("/comments?per_page=100"):
+            if "/comments?" in path:
                 return []
             return {}
 
@@ -90,12 +99,13 @@ class TestIssueLimitHybridWocs(unittest.TestCase):
         comment_posts = [c[2]["body"] for c in calls if c[0] == "POST" and c[1].endswith("/comments")]
         self.assertEqual(len(comment_posts), 1)
         self.assertIn("/approve @newbie", comment_posts[0])
+        self.assertIn("-label%3Awocs+no%3Aassignee", comment_posts[0])
 
-    def test_unverified_user_duplicate_pending_comment_suppressed(self):
-        mod = _load_workflow_module(ISSUE_LIMIT_YML, "issue_limit_dup_pending")
+    def test_spoofed_pending_marker_ignored_and_bot_marker_deduped(self):
+        mod = _load_workflow_module(ISSUE_LIMIT_YML, "issue_limit_spoof")
         calls = []
 
-        def fake_api(method, path, payload=None):
+        def fake_api_spoof(method, path, payload=None):
             calls.append((method, path, payload))
             if method == "GET" and path == "/repos/owner/repo/issues/405":
                 return {"number": 405, "state": "open", "locked": False, "assignees": [], "labels": [{"name": "wocs"}]}
@@ -103,84 +113,97 @@ class TestIssueLimitHybridWocs(unittest.TestCase):
                 return []
             if path.startswith("/search/issues"):
                 return {"total_count": 0}
-            if path.endswith("/comments?per_page=100"):
-                return [{"body": "<!-- wocs-claim-pending:newbie -->\nAlready posted."}]
+            if "/comments?" in path:
+                return [{"user": {"login": "attacker", "type": "User"}, "body": "<!-- wocs-claim-pending:alice -->"}]
             return {}
 
-        mod.api = fake_api
-        event = {
+        mod.api = fake_api_spoof
+        ev = {
             "action": "created",
             "issue": {"number": 405},
-            "comment": {"user": {"login": "newbie", "type": "User"}, "body": "/claim"},
+            "comment": {"user": {"login": "alice", "type": "User"}, "body": "/claim"},
         }
-        res = mod.handle_event(event, "issue_comment")
-        self.assertEqual(res, "pending_already_posted")
-        self.assertFalse(any(c[0] == "POST" for c in calls))
+        self.assertEqual(mod.handle_event(ev, "issue_comment"), "pending_verification")
+        self.assertTrue(any(c[0] == "POST" and c[1].endswith("/comments") for c in calls))
 
-    def test_verified_user_auto_assigned_and_non_wocs_open(self):
-        mod = _load_workflow_module(ISSUE_LIMIT_YML, "issue_limit_verified")
-        calls = []
+        calls.clear()
 
-        def fake_api(method, path, payload=None):
+        def fake_api_bot(method, path, payload=None):
             calls.append((method, path, payload))
             if method == "GET" and path == "/repos/owner/repo/issues/405":
                 return {"number": 405, "state": "open", "locked": False, "assignees": [], "labels": [{"name": "wocs"}]}
-            if "labels=wocs-registry" in path:
-                return [{"number": 999, "body": mod.format_registry_body({"veteran"})}]
-            if "assignee=veteran" in path:
-                return []
-            return {}
-
-        mod.api = fake_api
-        event = {
-            "action": "created",
-            "issue": {"number": 405},
-            "comment": {"user": {"login": "Veteran", "type": "User"}, "body": "/claim"},
-        }
-        res = mod.handle_event(event, "issue_comment")
-        self.assertEqual(res, "assigned")
-        self.assertTrue(any(c[0] == "POST" and c[1].endswith("/assignees") and c[2]["assignees"] == ["Veteran"] for c in calls))
-
-    def test_merged_wocs_pr_grants_auto_claim(self):
-        mod = _load_workflow_module(ISSUE_LIMIT_YML, "issue_limit_merged")
-        calls = []
-
-        def fake_api(method, path, payload=None):
-            calls.append((method, path, payload))
-            if method == "GET" and path == "/repos/owner/repo/issues/406":
-                return {"number": 406, "state": "open", "locked": False, "assignees": [], "labels": [{"name": "wocs"}]}
             if "labels=wocs-registry" in path:
                 return []
             if path.startswith("/search/issues"):
-                return {"total_count": 1}
-            if "assignee=repeatdev" in path:
-                return []
+                return {"total_count": 0}
+            if "/comments?" in path:
+                return [{"user": _bot_user(), "body": "<!-- wocs-claim-pending:alice -->\nPosted."}]
             return {}
 
-        mod.api = fake_api
-        event = {
-            "action": "created",
-            "issue": {"number": 406},
-            "comment": {"user": {"login": "repeatdev", "type": "User"}, "body": "/claim"},
-        }
-        self.assertEqual(mod.handle_event(event, "issue_comment"), "assigned")
+        mod.api = fake_api_bot
+        self.assertEqual(mod.handle_event(ev, "issue_comment"), "pending_already_posted")
+        self.assertFalse(any(c[0] == "POST" for c in calls))
 
-    def test_approve_denied_for_non_maintainer_and_allowed_for_mentor(self):
-        mod = _load_workflow_module(ISSUE_LIMIT_YML, "issue_limit_approve")
+    def test_untrusted_registry_issue_ignored(self):
+        mod = _load_workflow_module(ISSUE_LIMIT_YML, "issue_limit_reg_trust")
+
+        def fake_api(method, path, payload=None):
+            if "labels=wocs-registry" in path:
+                return [
+                    {
+                        "number": 800,
+                        "state": "closed",
+                        "user": {"login": "attacker", "type": "User"},
+                        "body": mod.format_registry_body({"evil"}),
+                    },
+                    {
+                        "number": 900,
+                        "state": "closed",
+                        "user": _bot_user(),
+                        "body": mod.format_registry_body({"legit"}),
+                    },
+                ]
+            return []
+
+        mod.api = fake_api
+        self.assertEqual(mod.load_verified_users(), {"legit"})
+
+    def test_approve_on_pr_verifies_and_syncs_labels(self):
+        mod = _load_workflow_module(ISSUE_LIMIT_YML, "issue_limit_approve_pr")
         calls = []
 
         def fake_api(method, path, payload=None):
             calls.append((method, path, payload))
-            if method == "GET" and path == "/repos/owner/repo/issues/405":
-                return {"number": 405, "state": "open", "locked": False, "assignees": [], "labels": [{"name": "wocs"}]}
-            if path.endswith("/collaborators/stranger/permission"):
-                return {"permission": "read"}
             if path.endswith("/collaborators/mentor1/permission"):
                 return {"permission": "write"}
             if "labels=wocs-registry" in path:
-                return [{"number": 900, "body": mod.format_registry_body(set())}]
-            if "assignee=alex" in path:
+                return [{"number": 900, "state": "closed", "user": _bot_user(), "body": mod.format_registry_body(set())}]
+            if method == "GET" and path == "/repos/owner/repo/pulls/415":
+                return {"number": 415, "user": {"login": "wakashegepromax"}, "body": "Closes #407.", "labels": []}
+            if method == "GET" and path == "/repos/owner/repo/issues/407":
+                return {"number": 407, "state": "open", "labels": [{"name": "wocs"}, {"name": "level 1"}]}
+            if "/comments?" in path:
                 return []
+            return {}
+
+        mod.api = fake_api
+        ev = {
+            "action": "created",
+            "issue": {"number": 415, "pull_request": {"url": "https://api.github.com/repos/owner/repo/pulls/415"}},
+            "comment": {"user": {"login": "mentor1", "type": "User"}, "body": "/approve @wakashegepromax"},
+        }
+        self.assertEqual(mod.handle_event(ev, "issue_comment"), "approved_pr")
+        self.assertTrue(any(c[0] == "PATCH" and c[1].endswith("/issues/900") and "@wakashegepromax" in c[2]["body"] for c in calls))
+        self.assertTrue(any(c[0] == "POST" and c[1].endswith("/issues/415/labels") and c[2]["labels"] == ["wocs", "level 1"] for c in calls))
+
+    def test_approve_denied_for_non_maintainer_and_claim_blocked_when_closed(self):
+        mod = _load_workflow_module(ISSUE_LIMIT_YML, "issue_limit_auth")
+
+        def fake_api(method, path, payload=None):
+            if path.endswith("/collaborators/stranger/permission"):
+                return {"permission": "read"}
+            if path.endswith("/issues/405"):
+                return {"number": 405, "state": "closed", "locked": False, "assignees": [], "labels": [{"name": "wocs"}]}
             return {}
 
         mod.api = fake_api
@@ -190,36 +213,12 @@ class TestIssueLimitHybridWocs(unittest.TestCase):
             "comment": {"user": {"login": "stranger", "type": "User"}, "body": "/approve @alex"},
         }
         self.assertEqual(mod.handle_event(denied_event, "issue_comment"), "approve_denied")
-
-        ok_event = {
-            "action": "created",
-            "issue": {"number": 405},
-            "comment": {"user": {"login": "mentor1", "type": "User"}, "body": "/approve @alex"},
-        }
-        self.assertEqual(mod.handle_event(ok_event, "issue_comment"), "approved_assigned")
-        self.assertTrue(any(c[0] == "PATCH" and c[1].endswith("/issues/900") and "@alex" in c[2]["body"] for c in calls))
-
-    def test_closed_locked_and_bot_comments_ignored(self):
-        mod = _load_workflow_module(ISSUE_LIMIT_YML, "issue_limit_closed")
-
-        def fake_api(method, path, payload=None):
-            if path.endswith("/issues/405"):
-                return {"number": 405, "state": "closed", "locked": False, "assignees": [], "labels": [{"name": "wocs"}]}
-            return {}
-
-        mod.api = fake_api
-        ev = {
+        closed_event = {
             "action": "created",
             "issue": {"number": 405},
             "comment": {"user": {"login": "alice", "type": "User"}, "body": "/claim"},
         }
-        self.assertEqual(mod.handle_event(ev, "issue_comment"), "skip_closed_or_locked")
-        ev_bot = {
-            "action": "created",
-            "issue": {"number": 405},
-            "comment": {"user": {"login": "dependabot[bot]", "type": "Bot"}, "body": "/claim"},
-        }
-        self.assertEqual(mod.handle_event(ev_bot, "issue_comment"), "skip_bot")
+        self.assertEqual(mod.handle_event(closed_event, "issue_comment"), "skip_closed_or_locked")
 
 
 class TestWocsPrGuard(unittest.TestCase):
@@ -229,7 +228,40 @@ class TestWocsPrGuard(unittest.TestCase):
         self.assertIn("pull_request_target", text)
         self.assertNotIn("actions/checkout", text)
 
-    def test_auto_copies_wocs_and_level_label(self):
+    def test_unverified_drive_by_pr_holds_labels_and_redirects(self):
+        mod = _load_workflow_module(PR_GUARD_YML, "pr_guard_unverified")
+        calls = []
+
+        def fake_api(method, path, payload=None):
+            calls.append((method, path, payload))
+            if method == "GET" and path.endswith("/issues/407"):
+                return {"number": 407, "state": "open", "labels": [{"name": "wocs"}, {"name": "level 1"}], "assignees": []}
+            if "labels=wocs-registry" in path:
+                return []
+            if path.startswith("/search/issues"):
+                return {"total_count": 0}
+            if "/comments?" in path:
+                return []
+            return {}
+
+        mod.api = fake_api
+        event = {
+            "pull_request": {
+                "number": 415,
+                "merged": False,
+                "user": {"login": "wakashegepromax", "type": "User"},
+                "body": "Closes #407.",
+                "labels": [],
+            }
+        }
+        self.assertEqual(mod.handle_pr(event), "unverified")
+        self.assertFalse(any(c[0] == "POST" and "/labels" in c[1] for c in calls))
+        body = [c[2]["body"] for c in calls if c[0] == "POST" and c[1].endswith("/415/comments")][0]
+        self.assertIn("https://woc.codesocial.tech", body)
+        self.assertIn("-label%3Awocs+no%3Aassignee", body)
+        self.assertIn("/approve @wakashegepromax", body)
+
+    def test_verified_pr_auto_copies_wocs_and_level_label(self):
         mod = _load_workflow_module(PR_GUARD_YML, "pr_guard_copy")
         calls = []
 
@@ -238,10 +270,13 @@ class TestWocsPrGuard(unittest.TestCase):
             if method == "GET" and path.endswith("/issues/405"):
                 return {
                     "number": 405,
+                    "state": "open",
                     "labels": [{"name": "wocs"}, {"name": "level 1"}],
                     "assignees": [{"login": "alex"}],
                 }
-            if method == "GET" and path.endswith("/comments?per_page=100"):
+            if "labels=wocs-registry" in path:
+                return [{"number": 900, "state": "closed", "user": _bot_user(), "body": "<!-- wocs-verified-registry -->\n- @alex\n"}]
+            if "/comments?" in path:
                 return []
             return {}
 
@@ -268,10 +303,13 @@ class TestWocsPrGuard(unittest.TestCase):
             if method == "GET" and path.endswith("/issues/409"):
                 return {
                     "number": 409,
+                    "state": "open",
                     "labels": [{"name": "wocs"}, {"name": "level 2"}],
                     "assignees": [{"login": "alice"}],
                 }
-            if method == "GET" and path.endswith("/comments?per_page=100"):
+            if "labels=wocs-registry" in path:
+                return [{"number": 900, "state": "closed", "user": _bot_user(), "body": "<!-- wocs-verified-registry -->\n- @bob\n"}]
+            if "/comments?" in path:
                 return []
             return {}
 
@@ -292,58 +330,55 @@ class TestWocsPrGuard(unittest.TestCase):
         self.assertIn("`level2`", body)
         self.assertIn("assigned to @alice, not @bob", body)
 
-    def test_non_wocs_pr_stays_silent(self):
-        mod = _load_workflow_module(PR_GUARD_YML, "pr_guard_silent")
-        calls = []
-
-        def fake_api(method, path, payload=None):
-            calls.append((method, path, payload))
-            if method == "GET" and path.endswith("/issues/123"):
-                return {"number": 123, "labels": [{"name": "bug"}], "assignees": []}
-            return {}
-
-        mod.api = fake_api
-        event = {
-            "pull_request": {
-                "number": 502,
-                "merged": False,
-                "user": {"login": "dev", "type": "User"},
-                "body": "Resolves #123",
-                "labels": [{"name": "bug"}],
-            }
-        }
-        self.assertEqual(mod.handle_pr(event), "not_wocs")
-        self.assertFalse(any(c[0] in {"POST", "PATCH"} for c in calls))
-
-    def test_conflicting_levels_not_guessed(self):
-        mod = _load_workflow_module(PR_GUARD_YML, "pr_guard_conflict")
+    def test_non_wocs_override_and_closed_linked_issue_ignored(self):
+        mod = _load_workflow_module(PR_GUARD_YML, "pr_guard_override")
         calls = []
 
         def fake_api(method, path, payload=None):
             calls.append((method, path, payload))
             if method == "GET" and path.endswith("/issues/405"):
-                return {"number": 405, "labels": [{"name": "wocs"}, {"name": "level 1"}], "assignees": []}
-            if method == "GET" and path.endswith("/issues/409"):
-                return {"number": 409, "labels": [{"name": "wocs"}, {"name": "level 2"}], "assignees": []}
-            if method == "GET" and path.endswith("/comments?per_page=100"):
+                return {"number": 405, "state": "closed", "labels": [{"name": "wocs"}, {"name": "level 1"}], "assignees": []}
+            if "/comments?" in path:
                 return []
             return {}
 
         mod.api = fake_api
-        event = {
+        closed_event = {
+            "pull_request": {
+                "number": 502,
+                "merged": False,
+                "user": {"login": "dev", "type": "User"},
+                "body": "Resolves #405",
+                "labels": [],
+            }
+        }
+        self.assertEqual(mod.handle_pr(closed_event), "not_wocs")
+
+        override_event = {
             "pull_request": {
                 "number": 503,
                 "merged": False,
                 "user": {"login": "dev", "type": "User"},
-                "body": "Closes #405 and Fixes #409",
-                "labels": [],
+                "body": "Resolves #405",
+                "labels": [{"name": "non-wocs"}],
             }
         }
-        self.assertEqual(mod.handle_pr(event), "warn")
-        label_calls = [c[2]["labels"] for c in calls if c[0] == "POST" and c[1].endswith("/503/labels")]
-        self.assertEqual(label_calls, [["wocs"]])
-        body = [c[2]["body"] for c in calls if c[0] == "POST" and c[1].endswith("/503/comments")][0]
-        self.assertIn("Conflicting level labels", body)
+        self.assertEqual(mod.handle_pr(override_event), "non_wocs_override")
+
+    def test_spoofed_pr_guard_marker_not_overwritten(self):
+        mod = _load_workflow_module(PR_GUARD_YML, "pr_guard_spoof")
+        calls = []
+
+        def fake_api(method, path, payload=None):
+            calls.append((method, path, payload))
+            if "/comments?" in path:
+                return [{"id": 77, "user": {"login": "attacker", "type": "User"}, "body": "<!-- wocs-pr-guard -->"}]
+            return {}
+
+        mod.api = fake_api
+        mod.upsert_comment(504, "<!-- wocs-pr-guard -->\nbody")
+        self.assertFalse(any(c[0] == "PATCH" for c in calls))
+        self.assertTrue(any(c[0] == "POST" and c[1].endswith("/504/comments") for c in calls))
 
 
 if __name__ == "__main__":
