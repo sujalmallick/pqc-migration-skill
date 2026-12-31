@@ -71,6 +71,19 @@ RULES = [
      r"^\s*FROM\s+(?:--platform=\S+\s+)?(?:node:(?:[6-9]|1[0-9]|20)\b|python:(?:2\.|3\.(?:[6-9]|10|11)\b)|golang:1\.(?:[0-9]|1[0-9]|2[0-3])\b|ruby:2\b|php:7\b)",
      "Older container base image likely ships OpenSSL < 3.5 (no ML-KEM TLS). Pin a runtime with OpenSSL 3.5+.", DOCKER_FILES),
 
+    ("deprecated-dh", "key-exchange", "HIGH",
+     r"(?i)(?:\bmodp(?:768|1024|1536|1024s160|2048s224|2048s256)\b|"
+     r"\b(?:dh_?group|dhgroup|modp_?group|pfs_?group|phase[12]_dh_group_numbers|ike[-_]?dh[-_]?group)\b\s*[:=]\s*\[?\s*(?:[\"']?(?:1|2|5|22|23|24)[\"']?\b)|"
+     r"\b(?:ike|esp)\s*=\s*[^\n;#]*\bmodp(?:768|1024|1536|1024s160|2048s224|2048s256)\b|"
+     r"\b(?:oakley|ike|ipsec)\s+(?:dh\s+)?group\s*(?:22|23|24)\b|"
+     r"\brfc\s*5114\b)",
+     "Deprecated finite-field DH / IKE group (e.g. groups 22/23/24, RFC 5114, modp1024/1536). USG Dec 30, 2026 statement: mitigate immediately (move to hybrid ML-KEM / CNSA 2.0).", None),
+    ("pairing-ecc", "key-exchange", "HIGH",
+     r"(?:\b(?:bls12[-_]?381|bls12[-_]?377|bn254|bn_254|bn256|bn_256|alt_bn128|bw6[-_]?761|barreto[-_\s]naehrig)\b|"
+     r"\b(?:blst|py_ecc|ark[-_]bls12[-_]381|ark[-_]bn254|ark[-_]ec|gnark[-_]crypto|herumi/bls|kilic/bls12[-_]381|circl/ecc/bls12381|zkcrypto/bls12_381|bls[-_]signatures|pairing_ce)\b|"
+     r"@noble/curves/bls12[-_]381|@chainsafe/bls|\bmcl/bn\b|\bpairing::)",
+     "Elliptic-curve pairing-based cryptography (e.g. BLS12-381, BN254). USG Dec 30, 2026 statement: mitigate immediately (replace or isolate with compensating controls).", None),
+
     # ---- Encryption with asymmetric keys (HNDL) ----
     ("rsa-encrypt", "encryption", "HIGH",
      r"(\bpublicEncrypt|\bprivateDecrypt|RSA/ECB|RSA/NONE|Cipher\.getInstance\(\s*[\"']RSA|\bPKCS1_OAEP|\bPKCS1_v1_5|\bpadding\.OAEP\b|\bRSAEncryptionPadding\b|\bEncryptOAEP|\bDecryptOAEP|\bEncryptPKCS1v15|\bDecryptPKCS1v15|\bOAEPWith|"
@@ -83,13 +96,14 @@ RULES = [
     # ---- Key generation (RSA / ECC / DSA) ----
     ("rsa-keygen", "key-generation", "MEDIUM",
      r"(rsa\.generate_private_key|RSA\.generate|rsa\.GenerateKey|pki\.GenerateRSAPrivateKey\s*\(|generateKeyPair(Sync)?\(\s*[\"']rsa|KeyPairGenerator\.getInstance\(\s*[\"']RSA|openssl\s+genrsa|openssl\s+genpkey[^\n]*?-algorithm\s+(?i:RSA)\b|-newkey\s+rsa|rsa:\d{3,4}|ssh-keygen[^\n]*-t\s+rsa|NodeRSA|node-rsa|RSA_generate_key|RSACryptoServiceProvider|RSA\.Create|openssl_pkey_new|OpenSSL::PKey::RSA|RsaPrivateKey::new|RsaKeyPairGenerator)",
-     "RSA key generation. Inventory what the key protects and plan a PQ replacement (see references).", None),
+     "RSA key generation. NIST (Dec 30, 2026): deprecated after Dec 31, 2028; disallowed after Dec 31, 2032. Plan ML-KEM / ML-DSA migration.", None),
     ("ecc-keygen", "key-generation", "MEDIUM",
      r"(\bCrypto(?:dome)?\.PublicKey\.ECC\b|\bfrom\s+Crypto(?:dome)?\.PublicKey\s+import\s+ECC\b|"
-     r"ec\.generate_private_key|ecdsa\.GenerateKey|pki\.GenerateECPrivateKey\s*\(|elliptic\.P(256|384|521)|KeyPairGenerator\.getInstance\(\s*[\"'](?:EC|Ed25519|Ed448|EdDSA)|"
-     r"\bECGenParameterSpec\b|ed25519\.GenerateKey|Ed25519PrivateKey|generateKeyPair(Sync)?\(\s*[\"'](ec|ed25519)|openssl\s+ecparam|openssl\s+genpkey[^\n]*?-algorithm\s+(?i:EC|ED25519|X25519)\b|OpenSSL::PKey::EC\.(?:generate|new)\s*\(|ECDsa\.Create|p256::|p384::|SigningKey::random|ssh-keygen[^\n]*-t\s+(ecdsa|ed25519)|\bSecKeyCreateRandomKey\b|(?:P256|P384|P521|Curve25519)\.Signing\.PrivateKey\b)",
-     "Elliptic-curve keys are also broken by Shor's algorithm. Treat like RSA.", None),
-    ("dsa-keygen", "key-generation", "MEDIUM",
+     r"ec\.generate_private_key|ecdsa\.GenerateKey|pki\.GenerateECPrivateKey\s*\(|elliptic\.P(224|256|384|521)|KeyPairGenerator\.getInstance\(\s*[\"'](?:EC|Ed25519|Ed448|EdDSA)|"
+     r"\bECGenParameterSpec\b|ed25519\.GenerateKey|Ed25519PrivateKey|generateKeyPair(Sync)?\(\s*[\"'](ec|ed25519)|openssl\s+ecparam|openssl\s+genpkey[^\n]*?-algorithm\s+(?i:EC|ED25519|X25519)\b|OpenSSL::PKey::EC\.(?:generate|new)\s*\(|ECDsa\.Create|"
+     r"(?:p256|p384|k256)::|SigningKey::random|ssh-keygen[^\n]*-t\s+(ecdsa|ed25519)|\bSecKeyCreateRandomKey\b|(?:P256|P384|P521|Curve25519)\.Signing\.PrivateKey\b|\b(?:SECP224R1|SECP256K1|secp224r1|secp256k1)\b)",
+     "Elliptic-curve key generation. NIST (Dec 30, 2026): curves <384 bits (P-256, P-224, Ed25519, secp256k1) are deprecated NOW and disallowed after Dec 31, 2027; P-384/P-521 remain interim through 2028.", None),
+    ("dsa-keygen", "key-generation", "HIGH",
      r"(?:\bdsa\s*\.\s*generate_(?:private_key|parameters)\s*\("
      r"|(?<![\w$])KeyPairGenerator\s*\.\s*getInstance\s*\(\s*\"(?i:DSA)\"(?=\s*(?:[,)]|$))"
      r"|\bnew\s+(?:System\s*\.\s*Security\s*\.\s*Cryptography\s*\.\s*)?DSACryptoServiceProvider\s*\("
@@ -101,12 +115,15 @@ RULES = [
      r"(?:\"(?:\\.|[^\"\\])*\"|'[^']*'|(?:\\.|[^\s;&|<>()\"'`#\\])+)"
      r"|noout|text|verbose|quiet|C))*"
      r"\s+(?:-genkey|[0-9]+|\"[0-9]+\"|'[0-9]+'))(?=$|[\s;&|<>()\"'`]))",
-     "DSA key or parameter generation. Inventory the signing use and plan a post-quantum replacement.", None),
+     "DSA key or parameter generation. USG Dec 30, 2026 statement: mitigate immediately (move to ML-DSA / SLH-DSA or interim NIST-approved algorithm).", None),
 
     # ---- Signatures ----
+    ("dsa-sign", "signature", "HIGH",
+     r"(?:\bssh-dss\b(?!\s+AAAA)|\bSHA\d+withDSA\b|\bDSAWithSHA\d+\b|\bdsa\.(?:Sign|Verify|SignASN1|VerifyASN1)\s*\(|\bSignature\.getInstance\(\s*[\"'][^\"']*withDSA[\"']|\bopenssl\s+dgst\b[^\n]*-dsa\b)",
+     "DSA signing/verification or SSH key algorithm. USG Dec 30, 2026 statement: mitigate immediately (move to ML-DSA / SLH-DSA or interim approved signature).", None),
     ("jwt-sig", "signature", "MEDIUM",
      r"(\b(?:RS256|RS384|RS512|PS256|PS384|PS512|ES256|ES384|ES512|EdDSA|jwtVerify|SignJWT|createRemoteJWKSet|importPKCS8|importSPKI|importJWK)\b|(?:SUPPORTED_ALGORITHM_IDS|pubKeyCredParams)[^\n]*\[[^\]]*(?:-7|-8|-257|-35|-36|-37)\b)",
-     "JWT/JOSE signature algorithm. Short-lived auth tokens: lower urgency. Keep the algorithm configurable.", None),
+     "JWT/JOSE signature algorithm. Keep algorithm configurable; note ES256/EdDSA use <384-bit curves deprecated NOW (disallowed after Dec 31, 2027 per NIST).", None),
     ("rsa-sign", "signature", "MEDIUM",
      r"(SignPKCS1v15|VerifyPKCS1v15|SignPSS|VerifyPSS|\bpadding\.(?:PSS|PKCS1v15)\b|SHA\d+withRSA|SHA\d+withECDSA|createSign\(|createVerify\(|RSA_sign|rsa\.sign|rsa\.verify|\becdsa\.(?:Sign(?:ASN1)?|Verify(?:ASN1)?)\(|\bx509\.(?:(?:SHA(?:1|256|384|512)|MD5)WithRSA(?:PSS)?|ECDSAWithSHA(?:1|256|384|512)|DSAWithSHA(?:1|256)|PureEd25519)\b|\bed25519\.(?:Sign|Verify)\(|aws_lc_rs::signature::(?:EcdsaKeyPair|Ed25519KeyPair|RsaKeyPair)|ring::signature|"
      r"\.(?:sign|verify)\(\s*OpenSSL::Digest\b|Crypto\.Signature\.(?:pkcs1_15|pss)\b|from\s+Crypto\.Signature\s+import\s+(?:[^\n#]*,\s*)?(?:pkcs1_15|pss)\b|\b(?:openssl_sign|openssl_verify|sodium_crypto_sign_detached|sodium_crypto_sign_verify_detached)\s*\(|ssh-rsa(?!\s+AAAA)|ecdsa-sha2(?!-\S+\s+AAAA)(?!\s+AAAA))",
@@ -117,13 +134,13 @@ RULES = [
 
     # ---- Key / cert material ----
     ("key-files", "key-material", "INFO",
-     r"(-----BEGIN (?:RSA |EC |DSA |ED25519 |ENCRYPTED |OPENSSH )?PRIVATE KEY-----|-----BEGIN PGP PRIVATE KEY BLOCK-----|-----BEGIN CERTIFICATE-----|ssh-rsa AAAA|ecdsa-sha2-nistp\d+ AAAA|ssh-ed25519 AAAA)",
+     r"(-----BEGIN (?:RSA |EC |DSA |ED25519 |ENCRYPTED |OPENSSH )?PRIVATE KEY-----|-----BEGIN PGP PRIVATE KEY BLOCK-----|-----BEGIN CERTIFICATE-----|ssh-rsa AAAA|ssh-dss AAAA|ecdsa-sha2-nistp\d+ AAAA|ssh-ed25519 AAAA)",
      "Key or certificate file in repo. Check algorithm with `openssl x509 -noout -text`. Private keys should not be committed.", None),
 
     # ---- Libraries ----
     ("crypto-libs", "library", "INFO",
-     r"(?i)(?<![\w.-])[\"']?(?:[\w./-]{0,64}(?:crypto|jwt|jose|jwk|pgp|gpg|ssl|tls|\brsa|ecdsa|x509)[\w./-]{0,64}|jsonwebtoken|node-forge|ring|p256|p384|k256|elliptic|tweetnacl|ed25519-dalek|trustkit|react-native-keychain|expo-secure-store)[\"']?\s*(?:[:=<>~^\"']|\sv\d)",
-     "Crypto library dependency. Check whether the pinned version has ML-KEM/ML-DSA support.", MANIFESTS),
+     r"(?i)(?<![\w.-])[\"']?(?:[\w./-]{0,64}(?:crypto|jwt|jose|jwk|pgp|gpg|ssl|tls|\brsa|ecdsa|x509|bls12[-_]?381|bn254|gnark[-_]crypto|py_ecc)[\w./-]{0,64}|jsonwebtoken|node-forge|ring|p256|p384|k256|blst|elliptic|tweetnacl|ed25519-dalek|trustkit|react-native-keychain|expo-secure-store)[\"']?\s*(?:[:=<>~^\"']|\sv\d)",
+     "Crypto library dependency. Check whether the pinned version has ML-KEM/ML-DSA support (and flag pairing-based or <384-bit ECC libraries).", MANIFESTS),
 
     # ---- Mobile certificate pinning (2027 P-256 CA distrust review) ----
     ("tls-pinning", "key-exchange", "INFO",
@@ -190,6 +207,12 @@ _BACKUP_ENCRYPT_NOTE = (
     "Outbound backup or storage upload with encryption cue detected. "
     "Verify key management (PQ/hybrid for long-term archives), off-VM key backup/restore, failure alerting, and retention."
 )
+_ECC_SUB384_RX = re.compile(
+    r"(?i)\b(?:p-?224|p-?256|secp224r1|secp256r1|secp256k1|prime256v1|ed25519|x25519|k256|es256|eddsa)\b"
+)
+_ECC_P384_PLUS_RX = re.compile(
+    r"(?i)\b(?:p-?384|p-?521|secp384r1|secp521r1|es384|es512)\b"
+)
 PQ_SUPPRESS = {"kex-ecdh", "tls-groups"}
 COMMENT_LINE = re.compile(r"^\s*(?:#|//|/\*|\*|<!--|;)")
 INLINE_COMMENT = re.compile(r"(?:^|(?<=;)|\s)(?:#|//).*$|/\*.*?(?:\*/|$)")
@@ -202,6 +225,18 @@ _RULE_KEYWORDS = {
     "kex-ecdh": ("ecdh", "diffiehellman", "x25519", "dh.generate_parameters", "keyagreement.getinstance",
                  "aws_lc_rs::agreement", "aws_lc_rs::kem", "ring::agreement", ".keyagreement",
                  "dhparam", "ffdhe2048", "ffdhe3072", "ffdhe4096", "ffdhe6144", "ffdhe8192"),
+    "deprecated-dh": ("modp768", "modp1024", "modp1536", "modp2048s224", "modp2048s256",
+                      "dh_group", "dhgroup", "modp_group", "modpgroup", "pfs_group", "pfsgroup",
+                      "phase1_dh_group_numbers", "phase2_dh_group_numbers", "ike-dh-group", "ike_dh_group",
+                      "group 22", "group 23", "group 24", "group22", "group23", "group24",
+                      "rfc5114", "rfc 5114"),
+    "pairing-ecc": ("bls12-381", "bls12_381", "bls12381", "bls12-377", "bls12_377", "bls12377",
+                    "bn254", "bn_254", "bn256", "bn_256", "alt_bn128", "bw6-761", "bw6_761", "bw6761",
+                    "barreto-naehrig", "barreto_naehrig", "barreto naehrig",
+                    "blst", "py_ecc", "ark-bls12", "ark_bls12", "ark-bn254", "ark_bn254", "ark-ec", "ark_ec",
+                    "gnark-crypto", "gnark_crypto", "herumi/bls", "kilic/bls12", "circl/ecc/bls12381",
+                    "zkcrypto/bls12_381", "bls-signatures", "bls_signatures", "pairing_ce",
+                    "@noble/curves/bls12", "@chainsafe/bls", "mcl/bn", "pairing::"),
     "tls-groups": ("ssl_ecdh_curve", "ssl_dhparam", "ssl_conf_command", "sslopensslconfcmd", "ecdhcurve", "ecdh_curves",
                    "curvepreferences", "supported_groups", "curves"),
     "tls-protocols": ("ssl_protocols", "min_version", "minversion", "tls_minimum_protocol_version",
@@ -224,9 +259,10 @@ _RULE_KEYWORDS = {
                    "pki.generatersaprivatekey"),
     "ecc-keygen": ("ecc", "ec.generate_private_key", "ecdsa", "elliptic.p", "keypairgenerator",
                    "ecgenparameterspec", "ed25519", "generatekeypair", "openssl", "pkey::ec",
-                   "p256::", "p384::", "signingkey::random", "ssh-keygen", "pki.generateecprivatekey",
-                   "seckeycreaterandomkey", "signing.privatekey"),
+                   "p256::", "p384::", "k256::", "signingkey::random", "ssh-keygen", "pki.generateecprivatekey",
+                   "seckeycreaterandomkey", "signing.privatekey", "secp224r1", "secp256k1"),
     "dsa-keygen": ("dsa", "keypairgenerator", "generatekeypair", "openssl"),
+    "dsa-sign": ("ssh-dss", "withdsa", "dsawithsha", "dsa.sign", "dsa.verify", "openssl"),
     "jwt-sig": ("rs256", "rs384", "rs512", "ps256", "ps384", "ps512", "es256", "es384", "es512", "eddsa",
                 "jwtverify", "signjwt", "createremotejwkset", "importpkcs8", "importspki", "importjwk",
                 "supported_algorithm_ids", "pubkeycredparams"),
@@ -238,11 +274,11 @@ _RULE_KEYWORDS = {
                  "sodium_crypto_sign_detached", "sodium_crypto_sign_verify_detached",
                  "ssh-rsa", "ecdsa-sha2"),
     "codesign": ("gpg", "cosign", "witness", "signtool", "jarsigner", "codesign", "minisign", "openssl"),
-    "key-files": ("-----begin", "ssh-rsa aaaa", "ecdsa-sha2-nistp", "ssh-ed25519 aaaa"),
+    "key-files": ("-----begin", "ssh-rsa aaaa", "ssh-dss aaaa", "ecdsa-sha2-nistp", "ssh-ed25519 aaaa"),
     "crypto-libs": ("crypto", "jwt", "jose", "jwk", "pgp", "gpg", "ssl", "tls", "rsa", "ecdsa",
                     "x509", "jsonwebtoken", "node-forge", "ring", "p256", "p384", "k256",
                     "elliptic", "tweetnacl", "ed25519-dalek", "trustkit", "react-native-keychain",
-                    "expo-secure-store"),
+                    "expo-secure-store", "bls12", "bn254", "gnark", "py_ecc", "blst"),
     "tls-pinning": ("trustkit", "sslpinning", "react-native-ssl-pinning", "certificatepinner", "<pin-set",
                     "<trust-anchors", "didreceive"),
     "backup-upload": ("pg_dump", "mysqldump", "mongodump", "azcopy", "aws", "az", "gsutil",
@@ -285,7 +321,7 @@ _CONFIG_EXTS = (
 _CONFIG_BASENAMES = ("dockerfile", "nginx.conf", "caddyfile", "haproxy.cfg", "sshd_config", "ssh_config")
 # Rules where an env/config lookup can swap the algorithm or protocol itself (not just key size).
 _CONFIG_SWAPPABLE_RULES = {
-    "tls-protocols", "tls-groups", "tls-policy", "jwt-sig", "kex-ecdh", "rsa-encrypt", "rsa-sign",
+    "tls-protocols", "tls-groups", "tls-policy", "jwt-sig", "kex-ecdh", "deprecated-dh", "rsa-encrypt", "rsa-sign",
 }
 _FIXED_ALG_KEYGEN_RULES = {"rsa-keygen", "ecc-keygen", "dsa-keygen"}
 _CONFIG_READ_RX = re.compile(
@@ -1288,6 +1324,11 @@ def scan(
                                 continue
                     if cur_rid == "backup-upload" and _BACKUP_ENCRYPT_RX.search(line_code):
                         cur_note = _BACKUP_ENCRYPT_NOTE
+                    elif cur_rid in ("ecc-keygen", "jwt-sig", "rsa-sign"):
+                        if _ECC_SUB384_RX.search(line_code):
+                            cur_note = cur_note + " [<384-bit ECC: deprecated NOW, disallowed after Dec 31, 2027 per NIST]"
+                        elif _ECC_P384_PLUS_RX.search(line_code):
+                            cur_note = cur_note + " [P-384/P-521: interim-acceptable through 2028; deprecated after Dec 31, 2028 per NIST]"
                     if cur_rid == "tls-protocols":
                         if fn.endswith((".yaml", ".yml")):
                             if not rx.search(line_code):

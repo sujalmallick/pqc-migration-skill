@@ -375,6 +375,25 @@ class TestGraphAndRisk(unittest.TestCase):
         self.assertIn("pom.xml", mmd)
         self.assertIn("SKIPPED (0)", mmd)
 
+    def test_usg_dec2026_immediate_mitigation_rules_do_now(self):
+        for rule, cat in (
+            ("pairing-ecc", "key-exchange"),
+            ("deprecated-dh", "key-exchange"),
+            ("dsa-keygen", "key-generation"),
+            ("dsa-sign", "signature"),
+        ):
+            scored = graph.score_finding({
+                "rule": rule,
+                "category": cat,
+                "severity": "HIGH",
+                "confidence": "high",
+                "path_type": "src",
+                "file": "app.py",
+                "line": 1,
+            })
+            self.assertEqual(scored["urgency"], "immediate_mitigation", rule)
+            self.assertEqual(scored["bucket"], "DO NOW", rule)
+
 
 if __name__ == "__main__":
     unittest.main()

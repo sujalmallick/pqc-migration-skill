@@ -14,12 +14,13 @@ CRYPTO_PKG_RX = re.compile(
     r"jose|joserfc|python-jose|jwk|jwt|pyjwt|dkim|dkimpy|pgp|gpg|ssl|tls|rustls|"
     r"openssl|pyopenssl|bouncycastle|certifi|ring|p256|p384|k256|ed25519|elliptic|tweetnacl|"
     r"pynacl|nacl|paramiko|authlib|rsa|ecdsa|x509|circl|liboqs|oqs|pqcrypto|ml-?kem|ml-?dsa|"
-    r"aws-lc|graviola|rcgen)(?:$|[/._-])"
+    r"aws-lc|graviola|rcgen|blst|bls12[-_]?381|bn254|py_ecc|ark-bls12-381|ark-bn254|gnark-crypto|pairing)(?:$|[/._-])"
 )
 
 CLASSICAL_ONLY_PKGS = {
     "p256", "p384", "k256", "ed25519-dalek", "rsa", "ecdsa",
     "elliptic", "node-forge", "tweetnacl", "jsonwebtoken", "pycryptodome",
+    "blst", "py_ecc", "ark-bls12-381", "ark-bn254", "gnark-crypto",
 }
 
 PQC_READY_PKGS = {
@@ -39,6 +40,8 @@ OPERATIONAL_LEAD_RULES = frozenset({"backup-upload"})
 
 PRIMITIVE_MAP = {
     "kex-ecdh": ("algorithm", "key-agree"),
+    "deprecated-dh": ("algorithm", "key-agree"),
+    "pairing-ecc": ("algorithm", "other"),
     "tls-groups": ("protocol", "other"),
     "tls-protocols": ("protocol", "other"),
     "tls-policy": ("protocol", "other"),
@@ -50,6 +53,7 @@ PRIMITIVE_MAP = {
     "rsa-keygen": ("algorithm", "unknown"),
     "ecc-keygen": ("algorithm", "unknown"),
     "dsa-keygen": ("algorithm", "signature"),
+    "dsa-sign": ("algorithm", "signature"),
     "jwt-sig": ("algorithm", "signature"),
     "rsa-sign": ("algorithm", "signature"),
     "codesign": ("algorithm", "signature"),

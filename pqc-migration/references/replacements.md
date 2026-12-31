@@ -6,17 +6,21 @@ Verify current browser/CA/library support with a quick web search before stating
 
 | Today | Replace with | Standard | Priority |
 |---|---|---|---|
-| TLS RSA/ECDH KEX | Hybrid `X25519MLKEM768` (or `SecP256r1MLKEM768` / `SecP384r1MLKEM1024`) | FIPS 203 | **Now** |
+| **DSA** (`dsa-keygen`, `dsa-sign`, `ssh-dss`) | ML-DSA-65 / SLH-DSA (interim: NIST-approved signature) | FIPS 204/205 | **Immediate** |
+| **Deprecated DH / IKE groups 22, 23, 24** (RFC 5114, `modp1024`/`1536`) | Hybrid ML-KEM (`SecP384r1MLKEM1024` for CNSA 2.0) or isolating controls | FIPS 203 | **Immediate** |
+| **Pairing-based ECC** (`BLS12-381`, `BN254`, `blst`, `py_ecc`) | Replace with approved PQC / compensating controls | USG Dec 30, 2026 | **Immediate** |
+| TLS RSA/ECDH KEX | Hybrid `X25519MLKEM768` (or `SecP384r1MLKEM1024` for CNSA 2.0 / NSS; avoids X25519/P-256 classical half) | FIPS 203 | **Now** |
 | RSA-OAEP / wrapping / ECIES | Hybrid KEM (ML-KEM-768 + X25519) + HKDF + AES-256-GCM (HPKE) | FIPS 203, SP 800-227 | **Now** |
+| **ECC `<384` bits** (`P-256`, `P-224`, `Ed25519`, `secp256k1`, `ES256`, `EdDSA`) | Migrate to PQC (interim: `P-384`/`P-521`); **deprecated NOW, disallowed after Dec 31, 2027** | NIST Transitions | **Accelerate now** |
 | Backup KEM watch | HQC (NIST IR 8545; last checked: 2026-12-24, source: https://csrc.nist.gov/news/2025/hqc-announced-as-a-4th-round-selection) | NIST IR 8545 | Watch |
-| Deadlines | NIST IR 8547 (Final): 2035 target; federal 2030/2031 (last checked: 2026-12-24, source: https://csrc.nist.gov/pubs/ir/8547/final) | NIST IR 8547 | Plan |
+| **Deadlines (supersedes IR 8547 / SP 800-131A)** | ECC `<384`-bit deprecated **now**, disallowed after **2027-12-31**; RSA/`P-384`+ deprecated after **2028-12-31**, generally disallowed after **2032-12-31**; NSS owners: **CNSA 2.0** (last checked: 2026-12-31, source: https://csrc.nist.gov/projects/crypto-transitions/timelines, https://www.nsa.gov/Press-Room/Press-Releases-Statements/Press-Release-View/Article/4687735/usg-follow-up-joint-statement-on-post-quantum-cryptography/, https://www.nsa.gov/Press-Room/Press-Releases-Statements/Press-Release-View/Article/4662430/nsa-advises-immediate-transition-to-post-quantum-cryptography-to-protect-nation/, https://www.federalregister.gov/documents/2026/06/25/2026-12909/securing-the-nation-against-advanced-cryptographic-attacks) | EO 14412, CNSA 2.0 | Plan |
 | SSH KEX | OpenSSH `mlkem768x25519-sha256` (9.9+, default 10.0+; last checked: 2026-12-08, source: https://www.openssh.com/txt/release-9.9, https://www.openssh.com/txt/release-10.0) | - | **Now** |
-| TLS cert (RSA/ECDSA) | Keep; move to ML-DSA-65 when browsers/CAs support it | FIPS 204 | Stay agile |
-| JWT `RS256` / `ES256` | Keep; make `alg` configurable for ML-DSA in JOSE/COSE | FIPS 204 | Plan |
+| TLS cert (RSA/ECDSA) | Keep; move to ML-DSA-65 when browsers/CAs support it (prioritize `P-256`/`Ed25519` leaves ahead of RSA/`P-384`) | FIPS 204 | Stay agile |
+| JWT `RS256` / `ES256` / `EdDSA` | Make `alg` configurable for ML-DSA in JOSE/COSE; prioritize replacing `ES256`/`EdDSA` (`<384`-bit) before `RS256` | FIPS 204 | Plan |
 | Code/firmware/doc signing | ML-DSA-65 or SLH-DSA (LMS/XMSS for firmware) | FIPS 204/205, SP 800-208 | **Plan soon** |
 | AES-128 / SHA-256 | AES-256 (cheap) / SHA-384+ (optional) | - | Low |
 
-Always pair classical + PQ for key exchange. Defaults: `ML-KEM-768`, `ML-DSA-65`.
+Always pair classical + PQ for key exchange (`X25519MLKEM768` / `SecP256r1MLKEM768` keep ML-KEM PQ protection; choose `SecP384r1MLKEM1024` for CNSA 2.0 / NSS alignment). Defaults: `ML-KEM-768`, `ML-DSA-65`.
 
 ## 2. Deployment recipes (TLS 1.3 required)
 

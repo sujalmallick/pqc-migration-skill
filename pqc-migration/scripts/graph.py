@@ -37,6 +37,9 @@ def score_finding(finding):
         urgency = "ca_rotation_review"
     elif rule == "pqc-present":
         urgency = "inventory"
+    elif rule in ("pairing-ecc", "deprecated-dh", "dsa-keygen", "dsa-sign"):
+        # USG Dec 30, 2026 joint statement: mitigate immediately
+        urgency = "immediate_mitigation"
     elif category in ("key-exchange", "encryption"):
         urgency = "confidentiality_hndl"
     elif rule == "jwt-sig":
@@ -53,7 +56,7 @@ def score_finding(finding):
         or sev == "INFO"
     ):
         bucket = "SKIPPED"
-    elif urgency == "confidentiality_hndl" and sev in ("HIGH", "MEDIUM"):
+    elif urgency in ("confidentiality_hndl", "immediate_mitigation") and sev in ("HIGH", "MEDIUM"):
         bucket = "DO NOW"
     elif urgency == "short_lived_auth":
         bucket = "KEEP FLEXIBLE"

@@ -469,6 +469,29 @@ class TestCheckTLS(unittest.TestCase):
         self.assertEqual(rc, 0)
         chk.assert_called_once_with("mixed.example.com", 443, connect_hosts=["93.184.216.34", "10.0.0.5"])
 
+    def test_classical_sub384_group_and_cert_emit_nist_2026_notes(self):
+        pem = "-----BEGIN CERTIFICATE-----\nFAKE\n-----END CERTIFICATE-----"
+        classical_out = (
+            "New, TLSv1.3, Cipher is TLS_AES_256_GCM_SHA384\n"
+            "Negotiated TLS1.3 group: X25519\n"
+            f"{pem}\n"
+        )
+        with mock.patch.object(check_tls.shutil, "which", return_value="/usr/bin/openssl"), \
+                mock.patch.object(check_tls, "openssl_version", return_value=((3, 5, 0), "OpenSSL 3.5.0")), \
+                mock.patch.object(check_tls, "handshake", return_value=(0, classical_out)), \
+                mock.patch.object(check_tls, "parse_cert", return_value={
+                    "subject": "CN=example.com",
+                    "cert_key_algorithm": "id-ecPublicKey",
+                    "cert_key_bits": 256,
+                    "cert_curve": "prime256v1",
+                }):
+            res = check_tls.check("example.com", 443)
+        self.assertEqual(res["verdict"], "CLASSICAL_ONLY")
+        joined = "\n".join(res["notes"])
+        self.assertIn("SecP384r1MLKEM1024", joined)
+        self.assertIn("Dec 31, 2027", joined)
+        self.assertIn("P-384/P-521", joined)
+
 
 if __name__ == "__main__":
     unittest.main()

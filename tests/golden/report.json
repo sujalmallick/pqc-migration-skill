@@ -65,7 +65,7 @@
       ],
       "count": 1,
       "snippet": "jwt.sign(p, k, { algorithm: 'RS256' });",
-      "note": "JWT/JOSE signature algorithm. Short-lived auth tokens: lower urgency. Keep the algorithm configurable."
+      "note": "JWT/JOSE signature algorithm. Keep algorithm configurable; note ES256/EdDSA use <384-bit curves deprecated NOW (disallowed after Dec 31, 2027 per NIST)."
     },
     {
       "rule": "rsa-keygen",
@@ -81,7 +81,7 @@
       ],
       "count": 1,
       "snippet": "rsa.GenerateKey(nil, 2048)",
-      "note": "RSA key generation. Inventory what the key protects and plan a PQ replacement (see references)."
+      "note": "RSA key generation. NIST (Dec 30, 2026): deprecated after Dec 31, 2028; disallowed after Dec 31, 2032. Plan ML-KEM / ML-DSA migration."
     }
   ]
 }

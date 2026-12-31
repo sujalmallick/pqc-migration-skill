@@ -178,6 +178,10 @@ def _check_single(host, port, ver_str, can_test_pq, connect_host=None):
                     result["notes"].append(
                         f"Server does not accept {PQ_GROUP}; it negotiated {grp or 'a classical group'}. "
                         "Enable hybrid PQ key exchange (see references/replacements.md).")
+                    if grp and any(k in grp.lower() for k in ("x25519", "p-256", "prime256v1", "secp256r1", "p-224", "secp224r1")):
+                        result["notes"].append(
+                            f"Classical {grp} (<384-bit ECC) is deprecated now and disallowed after Dec 31, 2027 "
+                            "(NIST Dec 30, 2026 timelines); prefer SecP384r1MLKEM1024 for CNSA 2.0 / NSS environments.")
             else:
                 result["verdict"], note = handshake_failure(rc2, out2)
                 result["notes"].append(note)
@@ -206,11 +210,18 @@ def _check_single(host, port, ver_str, can_test_pq, connect_host=None):
             chain.append(parse_cert(inter_pem))
         result["cert_chain"] = chain
         algo = result.get("cert_key_algorithm", "")
+        leaf_curve = str(result.get("cert_curve", "")).lower()
         if "rsa" in algo.lower() or "ec" in algo.lower() or "ed25519" in algo.lower():
-            result["notes"].append(
-                f"Certificate key is {algo} ({result.get('cert_key_bits', '?')} bit): classical. "
-                "That is expected today: PQ certificates are not supported by mainstream browsers yet. "
-                "Authentication is the less urgent half of the migration.")
+            if leaf_curve in P256_CURVES or "ed25519" in algo.lower() or "secp224r1" in leaf_curve:
+                result["notes"].append(
+                    f"Certificate key is {algo} ({result.get('cert_key_bits', '?')} bit, {result.get('cert_curve') or 'Ed25519'}): "
+                    "classical <384-bit ECC (deprecated now, disallowed after Dec 31, 2027 per NIST Dec 30, 2026 timelines). "
+                    "Plan P-384/P-521 interim or ML-DSA-65 when browsers/CAs support it.")
+            else:
+                result["notes"].append(
+                    f"Certificate key is {algo} ({result.get('cert_key_bits', '?')} bit): classical. "
+                    "That is expected today: PQ certificates are not supported by mainstream browsers yet. "
+                    "Authentication is the less urgent half of the migration.")
         for ca_cert in chain[1:]:
             curve = str(ca_cert.get("cert_curve", "")).lower()
             if curve in P256_CURVES:

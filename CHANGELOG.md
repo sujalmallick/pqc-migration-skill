@@ -1,6 +1,12 @@
 # Changelog
 
 ## Unreleased
+- **USG Dec 30, 2026 Joint Statement & NIST Accelerated Timelines (`scan_repo.py`, `cbom.py`, `graph.py`, `check_tls.py`, `SKILL.md`, `references/replacements.md`)**:
+  - Add `HIGH` rules `pairing-ecc` (BLS12-381, BN254, `blst`, `py_ecc`, `ark-bls12-381`, `ark-bn254`, `gnark-crypto`, `@noble/curves/bls12-381`, etc.), `deprecated-dh` (IKE groups 22/23/24, RFC 5114, `modp1024`/`1536`/`2048s256`, Terraform `phase1_dh_group_numbers`), and `dsa-sign` (`ssh-dss`, `SHA*withDSA`, `dsa.Sign`/`Verify`, `openssl dgst -dsa`) with `pos/`/`neg/` fixtures.
+  - Escalate `dsa-keygen` to `HIGH` and classify `pairing-ecc`, `deprecated-dh`, `dsa-keygen`, and `dsa-sign` as `urgency="immediate_mitigation"` / `bucket="DO NOW"` in `graph.py`.
+  - Expand `ecc-keygen` for `secp256k1`/`k256::`/`P-224`/`secp224r1`, add `ssh-dss AAAA` to `key-files`, and enrich `ecc-keygen`/`jwt-sig`/`rsa-sign` and `check_tls.py` notes to distinguish `<384`-bit ECC (deprecated now, disallowed after Dec 31, 2027) from interim `P-384`/`P-521` (deprecated after Dec 31, 2028) and call out `SecP384r1MLKEM1024` for CNSA 2.0 / NSS environments.
+  - Add pairing-based ECC libraries to `cbom.py` `CRYPTO_PKG_RX` / `CLASSICAL_ONLY_PKGS` and map `pairing-ecc`, `deprecated-dh`, and `dsa-sign` in `PRIMITIVE_MAP`.
+  - Add dated primary-source citations for EO 14412, Dec 2 & Dec 30, 2026 Joint Statements, CNSA 2.0, and NIST Cryptographic Algorithm Transitions (superseding SP 800-131A / IR 8547) in `SKILL.md` and `references/replacements.md` (`tests/golden/report.json` updated for `jwt-sig` note text).
 - **Scanner & TLS reporting (`scan_repo.py`, `check_tls.py`, `SKILL.md`, `references/report-template.md`)**:
   - Add additive best-effort `config_source` (`config` | `hardcoded` | `unknown`) field to findings and markdown output (updates `tests/golden/{full.txt,report.json}`); dependency manifests (`MANIFESTS` / `crypto-libs`) stay `unknown`.
   - Note on `PQ_KEY_EXCHANGE_OK` verdicts that a live probe proves server capability with the probing client only, and add observed negotiated TLS groups guidance (`$ssl_curve` / server logs) and `Change Type` column in `report-template.md`.

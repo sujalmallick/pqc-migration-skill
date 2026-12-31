@@ -44,11 +44,11 @@ class TestRules(unittest.TestCase):
         report = json.loads(proc.stdout)
         self.assertEqual(report["schema_version"], 1)
         cases = (
-            ("dsa.py", [1, 2], "MEDIUM", "high"),
-            ("Dsa.java", [1, 2], "MEDIUM", "high"),
-            ("Dsa.cs", [1, 2], "MEDIUM", "high"),
-            ("dsa.js", [1, 2], "MEDIUM", "high"),
-            ("gen.sh", [1, 2, 3, 4, 5], "MEDIUM", "high"),
+            ("dsa.py", [1, 2], "HIGH", "high"),
+            ("Dsa.java", [1, 2], "HIGH", "high"),
+            ("Dsa.cs", [1, 2], "HIGH", "high"),
+            ("dsa.js", [1, 2], "HIGH", "high"),
+            ("gen.sh", [1, 2, 3, 4, 5], "HIGH", "high"),
             ("comment.py", [1], "INFO", "low"),
             ("guide.md", [1], "INFO", "low"),
         )
@@ -443,6 +443,8 @@ class TestRules(unittest.TestCase):
         # Representative positive sample per rule must pass both prefilter and regex.
         samples = {
             "kex-ecdh": "crypto.createECDH('prime256v1')",
+            "deprecated-dh": "ike=aes256-sha256-modp2048s256!",
+            "pairing-ecc": "from py_ecc.bls import G2ProofOfPossession",
             "tls-groups": "ssl_ecdh_curve X25519;",
             "tls-protocols": "ssl_protocols TLSv1.2;",
             "tls-policy": "ssl_policy ELBSecurityPolicy-2016-08",
@@ -452,6 +454,7 @@ class TestRules(unittest.TestCase):
             "rsa-keygen": "rsa.generate_private_key(65537, 2048)",
             "ecc-keygen": "ec.generate_private_key(ec.SECP256R1())",
             "dsa-keygen": "dsa.generate_private_key(2048)",
+            "dsa-sign": "Signature.getInstance(\"SHA256withDSA\")",
             "jwt-sig": "jwt.sign(p, k, { algorithm: 'RS256' })",
             "rsa-sign": "crypto.createSign('SHA256')",
             "codesign": "cosign sign myimage:latest",
@@ -549,6 +552,31 @@ class TestRules(unittest.TestCase):
             ):
                 kws = scan_repo._RULE_KEYWORDS[rid]
                 self.assertTrue(any(kw in sample.lower() for kw in kws), f"{rid} prefilter missed {sample!r}")
+
+    def test_usg_dec2026_rules_and_curve_tiers(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, "sub384.py"), "w", encoding="utf-8") as fh:
+                fh.write("ec.generate_private_key(ec.SECP256R1())\n")
+            with open(os.path.join(d, "p384.py"), "w", encoding="utf-8") as fh:
+                fh.write("ec.generate_private_key(ec.SECP384R1())\n")
+            with open(os.path.join(d, "k256_import.rs"), "w", encoding="utf-8") as fh:
+                fh.write("use k256::ecdsa::SigningKey;\n")
+            with open(os.path.join(d, "k256_gen.rs"), "w", encoding="utf-8") as fh:
+                fh.write("let sk = k256::ecdsa::SigningKey::random(&mut OsRng);\n")
+            with open(os.path.join(d, "authorized_keys"), "w", encoding="utf-8") as fh:
+                fh.write("ssh-dss AAAAB3NzaC1kc3MAAACBAPexample user@host\n")
+            with open(os.path.join(d, "dsa_key.py"), "w", encoding="utf-8") as fh:
+                fh.write("dsa.generate_private_key(2048)\n")
+            findings, _ = scan_repo.scan(d, [])
+            by_rf = {(f["rule"], f["file"]): f for f in findings}
+            self.assertEqual(by_rf[("dsa-keygen", "dsa_key.py")]["severity"], "HIGH")
+            self.assertIn("deprecated NOW", by_rf[("ecc-keygen", "sub384.py")]["note"])
+            self.assertIn("interim-acceptable through 2028", by_rf[("ecc-keygen", "p384.py")]["note"])
+            self.assertNotIn(("ecc-keygen", "k256_import.rs"), by_rf)
+            self.assertIn(("ecc-keygen", "k256_gen.rs"), by_rf)
+            self.assertIn(("key-files", "authorized_keys"), by_rf)
+            self.assertNotIn(("dsa-sign", "authorized_keys"), by_rf)
 
 
 if __name__ == "__main__":

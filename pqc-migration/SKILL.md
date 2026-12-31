@@ -57,9 +57,9 @@ python scripts/check_tls.py example.com --strict   # CI: exit 3 on UNTESTABLE_LO
 
 Complete this coverage checklist before reporting (grep each category or list it in `NOT CHECKED` if outside the repo):
 - TLS termination & config overrides (curves, `maxVersion`, `OP_NO_TLSv1_3`, `GODEBUG`, CloudFront origin TLS)
-- app JWT/signing, SAML, WebAuthn
+- app JWT/signing, SAML, WebAuthn (note `ES256`/`EdDSA` use `<384`-bit curves)
 - encryption/key wrapping (RSA-OAEP, ECDH, HPKE, `age`, `sealed-secrets`, `sops`, KMS wrapping, backups)
-- SSH/PGP
+- SSH/PGP, **DSA** (`dsa-keygen`, `dsa-sign`, `ssh-dss`), **IPsec/VPN IKE DH groups** (`22`/`23`/`24`, RFC 5114, `modp1024`/`1536`), and **pairing-based ECC** (`BLS12-381`, `BN254`, `blst`, `py_ecc`, `gnark-crypto`)
 - certificates & internal CA roots (`genCA`, `BasicConstraints(ca=True)`, `caBundle`)
 - CI/release signing & attestation (`cosign`, `witness`, `gpg`, Sigstore, provenance)
 - Helm and Kubernetes values (embedded keys, webhook mTLS, `enabled` flags)
@@ -67,18 +67,18 @@ Complete this coverage checklist before reporting (grep each category or list it
 - third-party (CDN/LB, KMS/HSM, SaaS, mobile pinning, IoT/firmware, database/backup encryption)
 
 ### 2. Triage
-Sort every confirmed finding into one bucket:
+Sort every confirmed finding into one bucket (aligned with the Dec. 30, 2026 USG Joint Statement & NIST accelerated timelines; see `references/replacements.md`):
 
 | Bucket | What goes here | Action |
 |---|---|---|
-| **Do now** | TLS key exchange, RSA/ECDH-encrypted data or key wrapping, SSH key exchange, VPNs | Fix this sprint |
-| **Plan** | Long-lived signatures (code/firmware/doc signing, internal CA roots), data that must stay secret 10+ years | Schedule, pick tech |
-| **Stay agile** | JWT signing, TLS certificates, short-lived auth | Make algorithm swappable; wait for ecosystem |
+| **Do now** | TLS/SSH key exchange, RSA/ECDH-encrypted data or key wrapping, **DSA**, **deprecated DH / IKE groups 22/23/24**, **pairing-based ECC (BLS12-381, BN254)**, VPNs | Mitigate immediately (hybrid `X25519MLKEM768`, or `SecP384r1MLKEM1024` for CNSA 2.0 / NSS; or isolating controls) |
+| **Plan** | **ECC `<384` bits** (`P-256`, `P-224`, `Ed25519`, `secp256k1` — deprecated NOW, disallowed after Dec 31, 2027), long-lived signatures (code/firmware/doc signing, internal CA roots), RSA / `P-384`+ (deprecated after Dec 31, 2028) | Move `<384`-bit ECC first (to PQC or interim `P-384`/`P-521` / CNSA 2.0) |
+| **Stay agile** | Short-lived JWT signing (`RS256`), public TLS certificates (browsers lack PQ certs yet) | Make algorithm swappable; prioritize `ES256`/`EdDSA` (`<384`-bit) before `RS256` |
 | **Ignore** | Symmetric crypto, hashing, test fixtures, vendored code | Note and skip |
 
-Before assigning **Do now**, check **exposure / interception risk** (public internet vs. same-region cloud private networking): same-region internal links are usually cheap hardening (**Plan**), not urgent **Do now**, unless policy requires otherwise.
+Before assigning **Do now**, check **exposure / interception risk** (public internet vs. same-region cloud private networking) and **high-value asset status**: same-region internal links using classical TLS/ECDH may be lower urgency than internet-facing paths, while **DSA**, **deprecated IKE DH groups (22/23/24)**, and **pairing-based ECC** still require immediate mitigation or compensating controls.
 
-Ask the user (once, briefly) only if it changes the plan: how long must this data stay secret, where is TLS terminated, and is there PII (such as user email addresses) in outbound mail or backups?
+Ask the user (once, briefly) only if it changes the plan: how long must this data stay secret, where is TLS terminated, are NSS/CNSA 2.0 requirements in scope, and is there PII (such as user email addresses) in outbound mail or backups?
 
 ### 3. Recommend replacements
 Batch reads in one turn: load `references/replacements.md` and **only** the per-language reference file(s) below for languages detected in the repo (never load all of them):

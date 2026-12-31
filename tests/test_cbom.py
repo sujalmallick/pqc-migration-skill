@@ -591,6 +591,30 @@ class TestCBOM(unittest.TestCase):
                 [66, 64, 70],
             )
 
+    def test_usg_dec2026_primitives_and_pairing_lockfile_deps(self):
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, "Cargo.lock"), "w", encoding="utf-8") as fh:
+                fh.write('[[package]]\nname = "blst"\nversion = "0.3.13"\n\n'
+                         '[[package]]\nname = "ark-bn254"\nversion = "0.4.0"\n')
+            findings = [
+                {"rule": "pairing-ecc", "category": "key-exchange", "severity": "HIGH",
+                 "confidence": "high", "path_type": "src", "file": "sig.rs", "line": 1},
+                {"rule": "deprecated-dh", "category": "key-exchange", "severity": "HIGH",
+                 "confidence": "high", "path_type": "infra", "file": "ipsec.conf", "line": 2},
+                {"rule": "dsa-sign", "category": "signature", "severity": "HIGH",
+                 "confidence": "high", "path_type": "src", "file": "Verify.java", "line": 3},
+            ]
+            doc = cbom.build_cbom(findings, d, 3)
+            by_name = {c["name"]: c for c in doc["components"]}
+            self.assertEqual(by_name["pairing-ecc"]["cryptoProperties"]["algorithmProperties"]["primitive"], "other")
+            self.assertEqual(by_name["deprecated-dh"]["cryptoProperties"]["algorithmProperties"]["primitive"], "key-agree")
+            self.assertEqual(by_name["dsa-sign"]["cryptoProperties"]["algorithmProperties"]["primitive"], "signature")
+            self.assertIn("blst", by_name)
+            self.assertIn("ark-bn254", by_name)
+            for p in ("blst", "ark-bn254"):
+                props = {x["name"]: x["value"] for x in by_name[p]["properties"]}
+                self.assertEqual(props["pqc:pqc_status"], "classical_only")
+
 
 if __name__ == "__main__":
     unittest.main()
