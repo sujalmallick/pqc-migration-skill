@@ -122,3 +122,11 @@ Treat `v1.0.1` as an **early release** until Stage 4 unseen-repo blind validatio
 ## Contributing & License
 
 Branch from **`develop`** and open pull requests against **`develop`**. Run `python tools/check.py` before pushing; see [CONTRIBUTING.md](CONTRIBUTING.md), [RELEASE_NOTES.md](RELEASE_NOTES.md), and [LICENSE](LICENSE) (MIT).
+
+### Winter of Code Social (WOCS) 2026
+
+New contributors are welcome! Start here:
+1. Register for WOCS at https://woc.codesocial.tech.
+2. Browse open issues labeled [`wocs`](https://github.com/sujalmallick/pqc-migration-skill/labels/wocs) (`level 1`, `level 2`, `level 3`) or [`good first issue`](https://github.com/sujalmallick/pqc-migration-skill/labels/good%20first%20issue).
+3. Comment `/claim` on an unassigned issue to have the bot assign it to you (max **3** open issues and **3** open PRs per contributor).
+4. Read [CONTRIBUTING.md](CONTRIBUTING.md) before opening your PR against `develop`.
