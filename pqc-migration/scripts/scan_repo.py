@@ -1213,7 +1213,7 @@ def scan(
                 if not is_utf16_bom and is_binary(head):
                     if fn.lower().endswith(cert_inspect.DER_CERT_EXTS) and head[:1] == b"\x30":
                         f.seek(0)
-                        raw_der = f.read()
+                        raw_der = f.read(cert_inspect.MAX_CERT_BYTES + 1)
                         der_info = cert_inspect.parse_der_certificate(raw_der)
                         if der_info is not None:
                             files_scanned += 1
