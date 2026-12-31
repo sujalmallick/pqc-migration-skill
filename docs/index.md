@@ -50,12 +50,13 @@ See the [skill prompt](https://github.com/sujalmallick/pqc-migration-skill/blob/
 uvx pqc-migration-skill tls https://example.com:443
 ```
 
-
 Testing hybrid `X25519MLKEM768` needs local **OpenSSL 3.5.0+**; older OpenSSL reports `UNTESTABLE_LOCALLY` instead of a false failure. A passing check proves **server capability with this client only**.
+
 To measure real client traffic offline, summarize server logs using the installed CLI:
 
 ```bash
 uvx pqc-migration-skill tls-logs /path/to/access.log
+pqc-tls-logs /path/to/access.log
 ```
 
 For direct use from a repository clone, you can also run the script:
@@ -72,8 +73,6 @@ python pqc-migration/scripts/summarize_tls_logs.py curves.txt --format plain
 ```
 
 The summarizer reports aggregated counts and percentages only; it never prints raw IP addresses, log lines, headers, or request paths.
-
-
 
 ## Explore the Docs
 
@@ -150,7 +149,6 @@ pqc-scan . --graph --graph-format mermaid
 # Combine multiple file outputs in one scan pass
 pqc-scan . --json-out out/pqc.json --cbom-out out/cbom.json --graph-out out/graph.mmd --sarif-out out/pqc.sarif
 ```
-
 
 Incremental CI gates (`--baseline` and `--write-baseline` are mutually exclusive):
 
