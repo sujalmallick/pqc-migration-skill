@@ -31,7 +31,7 @@ Symmetric crypto (AES-256, SHA-2/3) is fine; don't flag it. AES-128 is not broke
 ### 1. Inventory
 Script paths are relative to this skill's folder (use the absolute path if elsewhere). Use `python` on Windows, `python3` elsewhere.
 - **Skip `scripts/selftest.py`** if this skill version is already installed/verified here; run it only once on a new machine, after upgrading, or if scan output looks broken (if it fails, tell the user the scanner is unreliable).
-- **Save turns & tokens:** do **not** read `scripts/*.py` source, `references/agent-setup.md`, or irrelevant `references/lang/*.md` files. Run `--help` if you need flags; spend turns reading actual flagged repo files and grepping uncovered checklist items.
+- **Save turns & tokens:** do **not** read `scripts/*.py` source, `references/agent-setup.md`, or irrelevant per-language reference files listed below. Run `--help` if you need flags; spend turns reading actual flagged repo files and grepping uncovered checklist items.
 
 Route `$ARGUMENTS` when invoked as a slash command:
 - If `$ARGUMENTS` starts with a URL (`https://...`) or `host:port`, run `scripts/check_tls.py` on that target only.
@@ -81,7 +81,7 @@ Before assigning **Do now**, check **exposure / interception risk** (public inte
 Ask the user (once, briefly) only if it changes the plan: how long must this data stay secret, where is TLS terminated, and is there PII (such as user email addresses) in outbound mail or backups?
 
 ### 3. Recommend replacements
-Batch reads in one turn: load `references/replacements.md` and **only** the `references/lang/*.md` file(s) for languages detected in the repo (never load all of them):
+Batch reads in one turn: load `references/replacements.md` and **only** the per-language reference file(s) below for languages detected in the repo (never load all of them):
 - Go (`go.mod`, `*.go`): `references/lang/go.md`
 - Python (`pyproject.toml`, `requirements*.txt`, `*.py`): `references/lang/python.md`
 - Node/TS (`package.json`, `*.js`, `*.ts`): `references/lang/node.md`
