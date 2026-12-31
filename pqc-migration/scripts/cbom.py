@@ -538,7 +538,7 @@ def _asset_primitive_and_name(finding):
     return asset_type, primitive, name
 
 
-def build_cbom(findings, repo_root, files_scanned, skill_version="1.0.1", lockfiles=None, lockfile_deps=None):
+def build_cbom(findings, repo_root, files_scanned, skill_version="1.1.0", lockfiles=None, lockfile_deps=None):
     """Build a deterministic CycloneDX 1.6 CBOM dictionary.
 
     Operational lead rules (such as `backup-upload`) are excluded from

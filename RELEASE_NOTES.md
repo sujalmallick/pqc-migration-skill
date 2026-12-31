@@ -1,3 +1,16 @@
+# pqc-migration v1.1.0
+
+## What's New Since v1.0.1
+- **Offline X.509 PEM/DER certificate inspector (`#404`)**: Pure-stdlib `cert_inspect.py` inspects `.der`/`.cer`/`.crt` files and PEM `CERTIFICATE` blocks (never parses private keys), bounds DER reads to `MAX_CERT_BYTES + 1`, reports NIST transition tiers, and emits CycloneDX 1.6 `assetType="certificate"` entries in `cbom.py`.
+- **USG Dec 30, 2026 Joint Statement & NIST timelines (`#403`)**: Added `HIGH` rules `pairing-ecc`, `deprecated-dh`, and `dsa-sign`; escalated `dsa-keygen`; expanded `ecc-keygen` and `key-files`; updated `cbom.py`, `graph.py`, `check_tls.py`, `SKILL.md`, and `references/replacements.md` with dated primary-source citations.
+- **Scanner, CBOM, Graph, TLS & Security improvements (`#402`, `#399`, `#398`, `#395`, `#394`, `#393`, `#392`, `#391`, `#374`, `#369`)**: Added `config_source`, Rust `#[cfg(test)]` tracking, `tls-groups-pq` SARIF rule metadata, Go 1.24+ subdir `go.mod` detection, `10 MB` lockfile cap, worktree-safe `tools/install_hooks.py`, and hardened redaction / Mermaid escaping / installer reparse-point checks.
+- **Winter of Code Social (WOCS) 2026 onboarding & automation (`#413`, `#414`)**: Added WOCS quickstart and explicit AI Policy to `README.md`/`CONTRIBUTING.md`, upgraded `issue-limit.yml` to Hybrid WOCS mode, and added `wocs-pr-guard.yml` with `tests/test_wocs_workflows.py`.
+- **Docs & benchmarks (`#400`, `#401`)**: Added lean GitHub Pages docs (`docs/`), Stage 4 pilot scaffold, and pairing/IPsec benchmark (`benchmarks/pairing_ipsec_eval.json`).
+
+**Contributors credited since `v1.0.1`:** @m7wr (`#394`), @strathwelldynamics-spec (`#369`), @imsurya26 (`#395`, `#374`), @AJambla (`#398`).
+
+---
+
 # pqc-migration v1.0.0
 
 ## What's New Since v0.1.0-beta.4

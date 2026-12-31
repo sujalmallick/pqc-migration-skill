@@ -148,7 +148,7 @@ def build_graph(
     findings,
     repo_root,
     files_scanned,
-    skill_version="1.0.1",
+    skill_version="1.1.0",
     lockfiles=None,
     lockfile_deps=None,
     python_edges=None,

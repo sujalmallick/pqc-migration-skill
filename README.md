@@ -50,7 +50,7 @@ GitHub Action (SARIF upload / CI gate):
 
 ```yaml
 - uses: actions/checkout@v4  # pin to a full commit SHA in production
-- uses: sujalmallick/pqc-migration-skill@v1.0.1  # pin to a full commit SHA in production
+- uses: sujalmallick/pqc-migration-skill@v1.1.0  # pin to a full commit SHA in production
   with:
     path: "."
     fail-on: "HIGH"
@@ -110,7 +110,7 @@ Full matrix: [docs/limitations.md](docs/limitations.md#agent-verification-matrix
 
 ## Benchmark Highlights (Prior Versions / Early Release)
 
-Treat `v1.0.1` as an **early release** until Stage 4 unseen-repo blind validation completes:
+Treat `v1.1.0` as an **early release** until Stage 4 unseen-repo blind validation completes:
 
 - **Prior `n=3` tuning-repo recall (`pomerium`, `traefik-helm`, single model `gemini-4-hydrogen-medium`):** `V1-chat` scored `25/33` (`75.8%`) vs rules-only `C` `27/33` (`81.8%`) in-scope (`-6.1` pts); `V1-file` scored `26–27/33` (`78.8%–81.8%`).
 - **Prior `n=2` actionability / token cost (3 repos, `B_7c`):** `-68.4%` fewer input tokens than no-skill (`64.1k` vs `203.1k`) and `-24.3%` fewer than `C` (`64.1k` vs `84.7k`), with `0` false alarms — though `B_7c` trailed `C` on later recall checks.
