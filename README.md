@@ -89,6 +89,7 @@ After updating TLS config, verify hybrid negotiation with local OpenSSL 3.5.0+:
 
 ```bash
 python pqc-migration/scripts/check_tls.py https://your-host:443
+# In CI, pass --strict so OpenSSL < 3.5 (UNTESTABLE_LOCALLY) exits 3 instead of 0
 ```
 
 See [docs/index.md](docs/index.md) for `--full`, `--json`, `--sarif`, `--cbom`, `--graph --graph-format mermaid`, `--baseline`, `--write-baseline`, `--diff`, `--exclude`, `--ignore-file`, `--fail-on`, combinable `--*-out` flags, IPv6 bracketing, and `.pqcignore`.
@@ -114,6 +115,7 @@ Treat `v1.0.1` as an **early release** until Stage 4 unseen-repo blind validatio
 - **Prior `n=3` tuning-repo recall (`pomerium`, `traefik-helm`, single model `gemini-4-hydrogen-medium`):** `V1-chat` scored `25/33` (`75.8%`) vs rules-only `C` `27/33` (`81.8%`) in-scope (`-6.1` pts); `V1-file` scored `26–27/33` (`78.8%–81.8%`).
 - **Prior `n=2` actionability / token cost (3 repos, `B_7c`):** `-68.4%` fewer input tokens than no-skill (`64.1k` vs `203.1k`) and `-24.3%` fewer than `C` (`64.1k` vs `84.7k`), with `0` false alarms — though `B_7c` trailed `C` on later recall checks.
 - **Scanner-only precision:** `FiloSottile/age` `src` precision is `9/13 = 69.2%` (below `80%` target). See [benchmarks/pinned_repos.json](benchmarks/pinned_repos.json) and [docs/benchmarks.md](docs/benchmarks.md) for the full tables, `DrCintas/quantum-safe` comparison, and the planned lean Stage 4 pilot.
+- **Unseen-repo deterministic scanner eval (8 OSS repos, `2,362` files, `2026-12-30`):** Batch A H/M precision rose `56/64 (87.5%)` -> `57/59 (96.6%)` (`CBOM pqc` `1` -> `0`, `+8` Maven PURLs on `jjwt`); Batch B `firebase/php-jwt` precision rose `33.3%` -> `100.0%` and `CBOM pqc` fell `64` -> `14` -> `11` (`0` SARIF orphans across all 8 repos). Details: [benchmarks/README.md](benchmarks/README.md).
 
 ---
 

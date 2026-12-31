@@ -3,11 +3,18 @@
 
 Uses the local `openssl` CLI (stdlib only otherwise). To actually TEST the hybrid
 group, your local OpenSSL must be 3.5+ (older versions cannot offer ML-KEM, so the
-check reports that instead of giving a false "not supported").
+check reports UNTESTABLE_LOCALLY instead of giving a false "not supported").
 
 Usage:
     python check_tls.py example.com            # port 443
     python check_tls.py example.com:8443 --json
+    python check_tls.py example.com --strict   # exit 3 if untestable locally
+
+Exit codes:
+    0  PQ_KEY_EXCHANGE_OK (or UNTESTABLE_LOCALLY without --strict)
+    1  CLASSICAL_ONLY, NO_TLS13, or ERROR (target or --origin)
+    2  usage or target validation error (e.g. private/unresolvable target)
+    3  UNTESTABLE_LOCALLY with --strict (target or --origin)
 """
 import argparse
 import ipaddress
@@ -130,16 +137,11 @@ def handshake_failure(rc, output):
     return "ERROR", reason + "; TLS 1.3 support could not be determined. Check the endpoint/network and retry."
 
 
-def check(host, port, connect_host=None):
+def _check_single(host, port, ver_str, can_test_pq, connect_host=None):
     result = {"host": host, "port": port, "notes": []}
-    if not shutil.which("openssl"):
-        result["verdict"] = "ERROR"
-        result["notes"].append("openssl CLI not found on this machine.")
-        return result
-
-    ver, ver_str = openssl_version()
+    if connect_host is not None:
+        result["connected_ip"] = connect_host
     result["local_openssl"] = ver_str
-    can_test_pq = ver is not None and ver >= (3, 5, 0)
 
     def _hs(grps=None):
         if connect_host is not None:
@@ -220,6 +222,53 @@ def check(host, port, connect_host=None):
                     "reject certificate chains containing P-256 CA keys (verify with your CA).")
                 break
     return result
+
+
+def check(host, port, connect_host=None, connect_hosts=None):
+    """Probe host:port for hybrid PQ TLS 1.3 key exchange.
+
+    When connect_hosts contains multiple pre-validated IPs, fall back to the next
+    IP only on a connection/network ERROR verdict (never on NO_TLS13 or
+    CLASSICAL_ONLY). Direct callers may still pass connect_host for single-IP
+    pinning.
+    """
+    if not shutil.which("openssl"):
+        return {
+            "host": host,
+            "port": port,
+            "verdict": "ERROR",
+            "notes": ["openssl CLI not found on this machine."],
+        }
+
+    ver, ver_str = openssl_version()
+    can_test_pq = ver is not None and ver >= (3, 5, 0)
+
+    if connect_hosts is not None:
+        candidates = list(connect_hosts) or [None]
+    elif connect_host is not None:
+        candidates = [connect_host]
+    else:
+        candidates = [None]
+
+    failed_ips = []
+    last_result = None
+    for candidate in candidates:
+        res = _check_single(host, port, ver_str, can_test_pq, connect_host=candidate)
+        if res["verdict"] != "ERROR":
+            if failed_ips:
+                res["notes"].append(
+                    f"Connection error on {', '.join(failed_ips)}; succeeded via {candidate}."
+                )
+            return res
+        if candidate is not None:
+            failed_ips.append(candidate)
+        last_result = res
+
+    if len(failed_ips) > 1:
+        last_result["notes"].append(
+            f"Tried {len(failed_ips)} resolved IP(s) ({', '.join(failed_ips)}); all failed."
+        )
+    return last_result
 
 
 _HOSTNAME_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,253}[A-Za-z0-9])?$")
@@ -331,7 +380,7 @@ def parse_target(target):
 def _validate_target(raw_target, allow_private):
     """Parse target and validate literal and resolved IPs against private ranges."""
     host, port = parse_target(raw_target)
-    connect_host = None
+    connect_hosts = None
     if is_private_target(host):
         if not allow_private:
             raise ValueError(
@@ -349,11 +398,19 @@ def _validate_target(raw_target, allow_private):
                     "pass --allow-private to probe it"
                 )
             print(
-                f"warning: probing target {host}:{port} resolved to non-public IP {non_public_ips[0]}",
+                f"warning: probing target {host}:{port} resolved to non-public IP(s) {', '.join(non_public_ips)}",
                 file=sys.stderr,
             )
-        connect_host = resolved_ips[0]
-    return host, port, connect_host
+        connect_hosts = list(resolved_ips)
+    return host, port, connect_hosts
+
+
+def _run_check(host, port, connect_hosts):
+    if not connect_hosts:
+        return check(host, port)
+    if len(connect_hosts) == 1:
+        return check(host, port, connect_host=connect_hosts[0])
+    return check(host, port, connect_hosts=connect_hosts)
 
 
 def main():
@@ -371,26 +428,31 @@ def main():
         action="store_true",
         help="allow probing private, loopback, or link-local targets",
     )
+    ap.add_argument(
+        "--strict",
+        action="store_true",
+        help="exit 3 instead of 0 when OpenSSL < 3.5 yields UNTESTABLE_LOCALLY (target or --origin)",
+    )
     args = ap.parse_args()
 
     try:
-        host, port, connect_host = _validate_target(args.target, args.allow_private)
+        host, port, connect_hosts = _validate_target(args.target, args.allow_private)
         origin_target = _validate_target(args.origin, args.allow_private) if args.origin else None
     except ValueError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
 
-    res = check(host, port, connect_host=connect_host) if connect_host else check(host, port)
+    res = _run_check(host, port, connect_hosts)
     if origin_target:
-        ohost, oport, oconn = origin_target
-        res["origin"] = check(ohost, oport, connect_host=oconn) if oconn else check(ohost, oport)
+        ohost, oport, oconns = origin_target
+        res["origin"] = _run_check(ohost, oport, oconns)
 
     if args.json:
         print(json.dumps(res, indent=2))
     else:
         print(f"# TLS PQ check: {res['host']}:{res['port']}")
         print(f"Verdict: {res['verdict']}")
-        for k in ("local_openssl", "protocol", "cipher", "group",
+        for k in ("local_openssl", "connected_ip", "protocol", "cipher", "group",
                   "cert_key_algorithm", "cert_key_bits", "cert_curve", "cert_signature", "cert_expires"):
             if k in res:
                 print(f"{k}: {res[k]}")
@@ -402,9 +464,18 @@ def main():
             orig = res["origin"]
             print(f"# Origin TLS check: {orig['host']}:{orig['port']}")
             print(f"Origin Verdict: {orig['verdict']}")
-    ok_verdicts = ("PQ_KEY_EXCHANGE_OK", "UNTESTABLE_LOCALLY")
-    ok = res["verdict"] in ok_verdicts and ("origin" not in res or res["origin"]["verdict"] in ok_verdicts)
-    return 0 if ok else 1
+    verdicts = [res["verdict"]]
+    if "origin" in res:
+        verdicts.append(res["origin"]["verdict"])
+    if any(v not in ("PQ_KEY_EXCHANGE_OK", "UNTESTABLE_LOCALLY") for v in verdicts):
+        return 1
+    if args.strict and any(v == "UNTESTABLE_LOCALLY" for v in verdicts):
+        print(
+            "error: --strict enabled and TLS PQ check was UNTESTABLE_LOCALLY (OpenSSL < 3.5)",
+            file=sys.stderr,
+        )
+        return 3
+    return 0
 
 
 if __name__ == "__main__":

@@ -263,6 +263,334 @@ class TestCBOM(unittest.TestCase):
             self.assertEqual(deps[0]["name"], "jsonwebtoken")
             self.assertEqual(deps[0]["version"], "9.0.2")
 
+    def test_backup_upload_excluded_from_crypto_assets(self):
+        with tempfile.TemporaryDirectory() as d:
+            findings = [
+                {
+                    "rule": "backup-upload",
+                    "category": "backup",
+                    "severity": "INFO",
+                    "confidence": "medium",
+                    "path_type": "infra",
+                    "file": "scripts/backup.sh",
+                    "line": 4,
+                    "snippet": "pg_dump mydb > dump.sql && aws s3 cp dump.sql s3://bucket/",
+                },
+                {
+                    "rule": "rsa-encrypt",
+                    "category": "encryption",
+                    "severity": "HIGH",
+                    "confidence": "high",
+                    "path_type": "src",
+                    "file": "app.py",
+                    "line": 12,
+                    "snippet": "padding.OAEP(...)",
+                },
+            ]
+            doc = cbom.build_cbom(findings, d, 2)
+            crypto_assets = [c for c in doc["components"] if c["type"] == "cryptographic-asset"]
+            self.assertEqual(len(crypto_assets), 1)
+            self.assertEqual(crypto_assets[0]["name"], "rsa-encrypt")
+            self.assertEqual(crypto_assets[0]["bom-ref"], "crypto-1-rsa-encrypt")
+            self.assertEqual(len(doc["dependencies"]), len(doc["components"]))
+            meta_props = {p["name"]: p["value"] for p in doc["metadata"]["properties"]}
+            self.assertEqual(meta_props["pqc:crypto_assets"], "1")
+            self.assertEqual(meta_props["pqc:operational_leads_excluded"], "1")
+
+            clean_doc = cbom.build_cbom([findings[1]], d, 1)
+            clean_meta = {p["name"]: p["value"] for p in clean_doc["metadata"]["properties"]}
+            self.assertNotIn("pqc:operational_leads_excluded", clean_meta)
+
+    def test_keygen_primitives_are_unknown_without_usage_context(self):
+        with tempfile.TemporaryDirectory() as d:
+            findings = [
+                {
+                    "rule": "rsa-keygen",
+                    "category": "key-generation",
+                    "severity": "MEDIUM",
+                    "confidence": "high",
+                    "path_type": "src",
+                    "file": "keys.py",
+                    "line": 3,
+                    "snippet": "rsa.generate_private_key(...)",
+                },
+                {
+                    "rule": "ecc-keygen",
+                    "category": "key-generation",
+                    "severity": "MEDIUM",
+                    "confidence": "high",
+                    "path_type": "src",
+                    "file": "keys.py",
+                    "line": 8,
+                    "snippet": "ec.generate_private_key(...)",
+                },
+                {
+                    "rule": "dsa-keygen",
+                    "category": "key-generation",
+                    "severity": "MEDIUM",
+                    "confidence": "high",
+                    "path_type": "src",
+                    "file": "keys.py",
+                    "line": 12,
+                    "snippet": "dsa.generate_private_key(...)",
+                },
+            ]
+            doc = cbom.build_cbom(findings, d, 1)
+            by_name = {c["name"]: c for c in doc["components"] if c["type"] == "cryptographic-asset"}
+            self.assertEqual(by_name["rsa-keygen"]["cryptoProperties"]["algorithmProperties"]["primitive"], "unknown")
+            self.assertEqual(by_name["ecc-keygen"]["cryptoProperties"]["algorithmProperties"]["primitive"], "unknown")
+            self.assertEqual(by_name["dsa-keygen"]["cryptoProperties"]["algorithmProperties"]["primitive"], "signature")
+
+    def test_low_confidence_and_non_prod_pqc_hits_not_marked_pqc(self):
+        with tempfile.TemporaryDirectory() as d:
+            findings = [
+                {
+                    "rule": "pqc-present",
+                    "category": "pqc-present",
+                    "severity": "INFO",
+                    "confidence": "low",
+                    "path_type": "src",
+                    "file": "app.py",
+                    "line": 1,
+                    "snippet": "# TODO: migrate to ML-KEM later",
+                },
+                {
+                    "rule": "tls-groups-pq",
+                    "category": "key-exchange",
+                    "severity": "INFO",
+                    "confidence": "low",
+                    "path_type": "infra",
+                    "file": "nginx.conf",
+                    "line": 2,
+                    "snippet": "# ssl_ecdh_curve X25519MLKEM768",
+                },
+                {
+                    "rule": "pqc-present",
+                    "category": "pqc-present",
+                    "severity": "INFO",
+                    "confidence": "medium",
+                    "path_type": "docs",
+                    "file": "docs/roadmap.md",
+                    "line": 5,
+                    "snippet": "We plan to adopt ML-KEM-768",
+                },
+                {
+                    "rule": "pqc-present",
+                    "category": "pqc-present",
+                    "severity": "INFO",
+                    "confidence": "medium",
+                    "path_type": "tests",
+                    "file": "tests/test_pq.py",
+                    "line": 4,
+                    "snippet": "ML-KEM-768",
+                },
+                {
+                    "rule": "pqc-present",
+                    "category": "pqc-present",
+                    "severity": "INFO",
+                    "confidence": "medium",
+                    "path_type": "vendored",
+                    "file": "vendor/lib/kem.py",
+                    "line": 4,
+                    "snippet": "ML-KEM-768",
+                },
+                {
+                    "rule": "pqc-present",
+                    "category": "pqc-present",
+                    "severity": "INFO",
+                    "confidence": "medium",
+                    "path_type": "src",
+                    "file": "kem.py",
+                    "line": 9,
+                    "snippet": "use_kem('ML-KEM-768')",
+                },
+                {
+                    "rule": "tls-groups-pq",
+                    "category": "key-exchange",
+                    "severity": "INFO",
+                    "confidence": "medium",
+                    "path_type": "infra",
+                    "file": "prod.conf",
+                    "line": 3,
+                    "snippet": "ssl_ecdh_curve X25519MLKEM768:X25519;",
+                },
+            ]
+            doc = cbom.build_cbom(findings, d, 7)
+            assets = [c for c in doc["components"] if c["type"] == "cryptographic-asset"]
+            statuses = [
+                (
+                    a["evidence"]["occurrences"][0]["location"],
+                    {p["name"]: p["value"] for p in a["properties"]}["pqc:migration_status"],
+                )
+                for a in assets
+            ]
+            self.assertEqual(statuses, [
+                ("app.py", "needs-review"),
+                ("nginx.conf", "needs-review"),
+                ("docs/roadmap.md", "needs-review"),
+                ("tests/test_pq.py", "needs-review"),
+                ("vendor/lib/kem.py", "needs-review"),
+                ("kem.py", "pqc"),
+                ("prod.conf", "pqc"),
+            ])
+
+    def test_extract_lockfile_deps_respects_lockfiles_filter_and_reuses_preextracted(self):
+        with tempfile.TemporaryDirectory() as d:
+            kept_dir = os.path.join(d, "kept")
+            ignored_dir = os.path.join(d, "ignored")
+            os.makedirs(kept_dir)
+            os.makedirs(ignored_dir)
+            with open(os.path.join(kept_dir, "package-lock.json"), "w", encoding="utf-8") as fh:
+                json.dump({
+                    "packages": {"node_modules/jsonwebtoken": {"version": "9.0.2"}},
+                }, fh)
+            with open(os.path.join(ignored_dir, "package-lock.json"), "w", encoding="utf-8") as fh:
+                json.dump({
+                    "packages": {"node_modules/node-forge": {"version": "1.3.1"}},
+                }, fh)
+            with open(os.path.join(d, "not-a-lockfile.txt"), "w", encoding="utf-8") as fh:
+                fh.write("ignored")
+
+            with mock.patch("os.walk", side_effect=AssertionError("os.walk must not be called")):
+                deps = cbom.extract_lockfile_deps(
+                    d,
+                    {".git", "skipme"},
+                    lockfiles=[
+                        "./kept/package-lock.json",
+                        "kept/package-lock.json",
+                        "../escape/package-lock.json",
+                        os.path.join(d, "ignored", "package-lock.json"),
+                        "skipme/package-lock.json",
+                        "not-a-lockfile.txt",
+                    ],
+                )
+            self.assertEqual([x["name"] for x in deps], ["jsonwebtoken"])
+
+            with mock.patch.object(cbom, "extract_lockfile_deps", side_effect=AssertionError("must reuse lockfile_deps")):
+                doc = cbom.build_cbom([], d, 1, lockfile_deps=deps)
+            libs = [c for c in doc["components"] if c["type"] == "library"]
+            self.assertEqual([c["name"] for c in libs], ["jsonwebtoken"])
+
+            with mock.patch("os.walk", side_effect=AssertionError("os.walk must not be called")):
+                doc2 = cbom.build_cbom([], d, 1, lockfiles=["kept/package-lock.json"])
+            libs2 = [c for c in doc2["components"] if c["type"] == "library"]
+            self.assertEqual([c["name"] for c in libs2], ["jsonwebtoken"])
+
+            # Default behavior (lockfiles=None) still walks repo_root.
+            all_deps = cbom.extract_lockfile_deps(d, {".git"})
+            self.assertEqual(sorted(x["name"] for x in all_deps), ["jsonwebtoken", "node-forge"])
+
+    def test_extracts_maven_pom_xml_and_blocks_dtd_entities(self):
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, "pom.xml"), "w", encoding="utf-8") as fh:
+                fh.write(
+                    '<?xml version="1.0" encoding="UTF-8"?>\n'
+                    '<project xmlns="http://maven.apache.org/POM/4.0.0">\n'
+                    '  <groupId>io.jsonwebtoken</groupId>\n'
+                    '  <artifactId>jjwt-parent</artifactId>\n'
+                    '  <version>0.12.6</version>\n'
+                    '  <properties>\n'
+                    '    <bc.version>1.78.1</bc.version>\n'
+                    '  </properties>\n'
+                    '  <dependencyManagement>\n'
+                    '    <dependencies>\n'
+                    '      <dependency>\n'
+                    '        <groupId>${project.groupId}</groupId>\n'
+                    '        <artifactId>jjwt-api</artifactId>\n'
+                    '        <version>${project.version}</version>\n'
+                    '      </dependency>\n'
+                    '    </dependencies>\n'
+                    '  </dependencyManagement>\n'
+                    '  <dependencies>\n'
+                    '    <dependency>\n'
+                    '      <groupId>org.bouncycastle</groupId>\n'
+                    '      <artifactId>bcprov-jdk18on</artifactId>\n'
+                    '      <version>${bc.version}</version>\n'
+                    '    </dependency>\n'
+                    '    <dependency>\n'
+                    '      <groupId>com.auth0</groupId>\n'
+                    '      <artifactId>java-jwt</artifactId>\n'
+                    '      <version>4.4.0</version>\n'
+                    '    </dependency>\n'
+                    '    <dependency>\n'
+                    '      <groupId>org.example</groupId>\n'
+                    '      <artifactId>crypto-unresolved</artifactId>\n'
+                    '      <version>${missing.version}</version>\n'
+                    '    </dependency>\n'
+                    '    <dependency>\n'
+                    '      <groupId>org.slf4j</groupId>\n'
+                    '      <artifactId>slf4j-api</artifactId>\n'
+                    '      <version>2.0.9</version>\n'
+                    '    </dependency>\n'
+                    '  </dependencies>\n'
+                    '</project>\n'
+                )
+            sub_xxe = os.path.join(d, "xxe")
+            os.makedirs(sub_xxe)
+            with open(os.path.join(sub_xxe, "pom.xml"), "w", encoding="utf-8") as fh:
+                fh.write(
+                    '<?xml version="1.0"?>\n'
+                    '<!DOCTYPE foo [<!ENTITY xxe "9.9.9">]>\n'
+                    '<project><dependencies><dependency>'
+                    '<groupId>com.auth0</groupId><artifactId>java-jwt</artifactId>'
+                    '<version>&xxe;</version>'
+                    '</dependency></dependencies></project>\n'
+                )
+            sub_entity = os.path.join(d, "entity")
+            os.makedirs(sub_entity)
+            with open(os.path.join(sub_entity, "pom.xml"), "w", encoding="utf-8") as fh:
+                fh.write(
+                    '<!ENTITY bad SYSTEM "file:///etc/passwd">\n'
+                    '<project><dependencies><dependency>'
+                    '<groupId>com.auth0</groupId><artifactId>java-jwt</artifactId>'
+                    '<version>1.0.0</version>'
+                    '</dependency></dependencies></project>\n'
+                )
+
+            deps = cbom.extract_lockfile_deps(d, {".git"})
+            by_name = {x["name"]: x for x in deps}
+            self.assertEqual(
+                set(by_name),
+                {"io.jsonwebtoken/jjwt-api", "org.bouncycastle/bcprov-jdk18on", "com.auth0/java-jwt"},
+            )
+            self.assertEqual(by_name["io.jsonwebtoken/jjwt-api"]["ecosystem"], "maven")
+            self.assertEqual(by_name["io.jsonwebtoken/jjwt-api"]["version"], "0.12.6")
+            self.assertEqual(
+                by_name["io.jsonwebtoken/jjwt-api"]["purl"],
+                "pkg:maven/io.jsonwebtoken/jjwt-api@0.12.6",
+            )
+            self.assertEqual(by_name["org.bouncycastle/bcprov-jdk18on"]["version"], "1.78.1")
+            self.assertEqual(
+                by_name["org.bouncycastle/bcprov-jdk18on"]["purl"],
+                "pkg:maven/org.bouncycastle/bcprov-jdk18on@1.78.1",
+            )
+            self.assertEqual(by_name["com.auth0/java-jwt"]["version"], "4.4.0")
+            self.assertEqual(by_name["com.auth0/java-jwt"]["lockfile"], "pom.xml")
+
+            # Also works when passed via explicit lockfiles list.
+            filtered = cbom.extract_lockfile_deps(d, {".git"}, lockfiles=["pom.xml"])
+            self.assertEqual(len(filtered), 3)
+
+    def test_cbom_occurrences_emit_primary_upgraded_line_first(self):
+        with tempfile.TemporaryDirectory() as d:
+            findings = [{
+                "rule": "pqc-present",
+                "category": "pqc-present",
+                "severity": "INFO",
+                "confidence": "medium",
+                "path_type": "src",
+                "file": "src/lib/jws_algorithms.ts",
+                "line": 66,
+                "lines": [64, 66, 70],
+                "snippet": "ML-DSA-65",
+            }]
+            doc = cbom.build_cbom(findings, d, 1)
+            asset = [c for c in doc["components"] if c["type"] == "cryptographic-asset"][0]
+            self.assertEqual(
+                [o["line"] for o in asset["evidence"]["occurrences"]],
+                [66, 64, 70],
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

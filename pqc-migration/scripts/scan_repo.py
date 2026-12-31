@@ -24,7 +24,7 @@ import subprocess  # allowlist: runs local git diff for --diff PR-only scanning
 import sys
 from collections import defaultdict
 
-from scan_paths import SKIP_DIRS
+from scan_paths import LOCKFILE_NAMES, MANIFEST_DEP_NAMES, SKIP_DIRS
 
 SKIP_FILES = {
     "package-lock.json", "yarn.lock", "pnpm-lock.yaml", "poetry.lock", "Pipfile.lock",
@@ -52,7 +52,7 @@ DOCKER_FILES = ["Dockerfile*", "*.dockerfile", "Containerfile*", "docker-compose
 RULES = [
     # ---- Key exchange (HNDL: highest priority) ----
     ("kex-ecdh", "key-exchange", "HIGH",
-     r"(\b(?:createECDH|createDiffieHellman|ECDiffieHellman(?:Cng|OpenSsl)?|X25519|x25519|x25519_dalek|dh\.generate_parameters|KeyAgreement\.getInstance)\b|(?<!\.)\bECDH\b|crypto/ecdh|\becdh\.(?:P256|P384|P521)\(\)|\bcrypto\.diffieHellman\b|aws_lc_rs::(?:agreement|kem)|ring::agreement|(?:P256|P384|P521|Curve25519)\.KeyAgreement\b)",
+     r"(\b(?:createECDH|createDiffieHellman|ECDiffieHellman(?:Cng|OpenSsl)?|X25519|x25519|x25519_dalek|dh\.generate_parameters|KeyAgreement\.getInstance)\b|(?<!\.)\bECDH\b|crypto/ecdh|\becdh\.(?:P256|P384|P521)\(\)|\bcrypto\.diffieHellman\b|aws_lc_rs::(?:agreement|kem)|ring::agreement|(?:P256|P384|P521|Curve25519)\.KeyAgreement\b|\bopenssl\s+dhparam\b|\bffdhe(?:2048|3072|4096|6144|8192)\b)",
      "Classical key agreement. Use a hybrid (X25519MLKEM768) or ML-KEM instead.", None),
     ("tls-groups", "key-exchange", "HIGH",
      r"(ssl_ecdh_curve|\bssl_dhparam\b|ssl_conf_command\s+Groups|SSLOpenSSLConfCmd\s+Groups|ecdhCurve|ecdh_curves|CurvePreferences|curvePreferences|supported_groups|^\s*curves\s+[A-Za-z0-9:_-]+|\bcurves\s+(?:X25519|P-256|P-384|P-521|prime256v1|secp\d+r\d|ffdhe\d+|X448)\b)",
@@ -108,8 +108,8 @@ RULES = [
      r"(\b(?:RS256|RS384|RS512|PS256|PS384|PS512|ES256|ES384|ES512|EdDSA|jwtVerify|SignJWT|createRemoteJWKSet|importPKCS8|importSPKI|importJWK)\b|(?:SUPPORTED_ALGORITHM_IDS|pubKeyCredParams)[^\n]*\[[^\]]*(?:-7|-8|-257|-35|-36|-37)\b)",
      "JWT/JOSE signature algorithm. Short-lived auth tokens: lower urgency. Keep the algorithm configurable.", None),
     ("rsa-sign", "signature", "MEDIUM",
-     r"(SignPKCS1v15|VerifyPKCS1v15|SignPSS|VerifyPSS|\bpadding\.PSS\b|SHA\d+withRSA|SHA\d+withECDSA|createSign\(|createVerify\(|RSA_sign|rsa\.sign|rsa\.verify|\becdsa\.(?:Sign(?:ASN1)?|Verify(?:ASN1)?)\(|\bx509\.(?:(?:SHA(?:1|256|384|512)|MD5)WithRSA(?:PSS)?|ECDSAWithSHA(?:1|256|384|512)|DSAWithSHA(?:1|256)|PureEd25519)\b|\bed25519\.(?:Sign|Verify)\(|aws_lc_rs::signature::(?:EcdsaKeyPair|Ed25519KeyPair|RsaKeyPair)|ring::signature|"
-     r"\.(?:sign|verify)\(\s*OpenSSL::Digest\b|Crypto\.Signature\.(?:pkcs1_15|pss)\b|from\s+Crypto\.Signature\s+import\s+(?:[^\n#]*,\s*)?(?:pkcs1_15|pss)\b|ssh-rsa(?!\s+AAAA)|ecdsa-sha2(?!-\S+\s+AAAA)(?!\s+AAAA))",
+     r"(SignPKCS1v15|VerifyPKCS1v15|SignPSS|VerifyPSS|\bpadding\.(?:PSS|PKCS1v15)\b|SHA\d+withRSA|SHA\d+withECDSA|createSign\(|createVerify\(|RSA_sign|rsa\.sign|rsa\.verify|\becdsa\.(?:Sign(?:ASN1)?|Verify(?:ASN1)?)\(|\bx509\.(?:(?:SHA(?:1|256|384|512)|MD5)WithRSA(?:PSS)?|ECDSAWithSHA(?:1|256|384|512)|DSAWithSHA(?:1|256)|PureEd25519)\b|\bed25519\.(?:Sign|Verify)\(|aws_lc_rs::signature::(?:EcdsaKeyPair|Ed25519KeyPair|RsaKeyPair)|ring::signature|"
+     r"\.(?:sign|verify)\(\s*OpenSSL::Digest\b|Crypto\.Signature\.(?:pkcs1_15|pss)\b|from\s+Crypto\.Signature\s+import\s+(?:[^\n#]*,\s*)?(?:pkcs1_15|pss)\b|\b(?:openssl_sign|openssl_verify|sodium_crypto_sign_detached|sodium_crypto_sign_verify_detached)\s*\(|ssh-rsa(?!\s+AAAA)|ecdsa-sha2(?!-\S+\s+AAAA)(?!\s+AAAA))",
      "Classical asymmetric signing/verification. Long-lived signatures (code, firmware, documents) are higher priority.", None),
     ("codesign", "signature", "MEDIUM",
      r"(gpg\s+(?:--(?:sign|detach-sign|clearsign)|-s\b)|cosign\s+(?:sign|attest)\b|witness\s+run\b[^\n]*--signer-|signtool|jarsigner|codesign\s|minisign|openssl\s+dgst\s+-sign)",
@@ -160,6 +160,24 @@ _QUOTED_ERROR_JWT = re.compile(
     r"""["'][^"']*\b(?:failed to parse|cannot load|invalid pkcs|private key as|\bCA\b)[^"']*["']""",
     re.IGNORECASE,
 )
+_QUOTED_ERROR_KEX = re.compile(
+    r"""(?i)(?:\braise\s+\w*(?:Error|Exception)\s*\(|^\s*(?:description|message|error_description)\s*[:=]\s*(?:["']|\())"""
+)
+_UNSUPPORTED_CONST_RX = re.compile(
+    r"(?i)\b[A-Z0-9_]*(?:UNSUPPORTED|DENYLIST|BLACKLIST|BLOCKLIST|FORBIDDEN|DISALLOWED)[A-Z0-9_]*\b\s*[:=]"
+)
+_KEX_REAL_CALL_RX = re.compile(
+    r"\b(?:createECDH|createDiffieHellman|ECDiffieHellman|KeyAgreement\.getInstance|dh\.generate_parameters|diffieHellman|aws_lc_rs|ring::agreement|openssl\s+dhparam)\b|\becdh\.(?:P256|P384|P521)\(\)"
+)
+_SSH_PREFIX_CONST_RX = re.compile(
+    r"(?i)\b[A-Z0-9_]*(?:PREFIX(?:ES)?|UNSAFE(?:_KEYS)?|BLOCKLIST|DENYLIST|BLACKLIST|UNSUPPORTED)[A-Z0-9_]*\b\s*[:=]"
+)
+_RSA_NON_SSH_SIGN_RX = re.compile(
+    r"(?i)(?:SignPKCS1v15|VerifyPKCS1v15|SignPSS|VerifyPSS|padding\.(?:PSS|PKCS1v15)|withRSA|withECDSA|createSign|createVerify|RSA_sign|rsa\.sign|rsa\.verify|ecdsa\.|ed25519\.|x509\.|signature|openssl::digest|openssl_sign|openssl_verify|sodium_crypto_sign)"
+)
+_RUST_CFG_TEST_RX = re.compile(r"#\[\s*cfg\s*\(\s*test\s*\)\s*\]")
+_RUST_USE_IMPORT_RX = re.compile(r"^\s*(?:pub(?:\([^)]*\))?\s+)?use\s+")
+_RUST_KEYGEN_CALL_RX = re.compile(r"\b(?:SigningKey::random|SecretKey::random|Keypair::generate)\b")
 _YAML_DESC_LINE = re.compile(r"^\s*description\s*:")
 _GO_MOD_VER_RX = re.compile(r"(?m)^\s*go\s+1\.(\d+)")
 _BACKUP_ENCRYPT_RX = re.compile(
@@ -182,7 +200,8 @@ COMPILED = [(i, c, s, re.compile(p, re.IGNORECASE if i in {"tls-protocols", "old
 # Lowercase literal substrings guaranteed to appear in any match for each rule (fast C-level prefilter).
 _RULE_KEYWORDS = {
     "kex-ecdh": ("ecdh", "diffiehellman", "x25519", "dh.generate_parameters", "keyagreement.getinstance",
-                 "aws_lc_rs::agreement", "aws_lc_rs::kem", "ring::agreement", ".keyagreement"),
+                 "aws_lc_rs::agreement", "aws_lc_rs::kem", "ring::agreement", ".keyagreement",
+                 "dhparam", "ffdhe2048", "ffdhe3072", "ffdhe4096", "ffdhe6144", "ffdhe8192"),
     "tls-groups": ("ssl_ecdh_curve", "ssl_dhparam", "ssl_conf_command", "sslopensslconfcmd", "ecdhcurve", "ecdh_curves",
                    "curvepreferences", "supported_groups", "curves"),
     "tls-protocols": ("ssl_protocols", "min_version", "minversion", "tls_minimum_protocol_version",
@@ -211,11 +230,13 @@ _RULE_KEYWORDS = {
     "jwt-sig": ("rs256", "rs384", "rs512", "ps256", "ps384", "ps512", "es256", "es384", "es512", "eddsa",
                 "jwtverify", "signjwt", "createremotejwkset", "importpkcs8", "importspki", "importjwk",
                 "supported_algorithm_ids", "pubkeycredparams"),
-    "rsa-sign": ("signpkcs1v15", "verifypkcs1v15", "signpss", "verifypss", "padding.pss",
+    "rsa-sign": ("signpkcs1v15", "verifypkcs1v15", "signpss", "verifypss", "padding.pss", "padding.pkcs1v15",
                  "withrsa", "withecdsa", "createsign(", "createverify(", "rsa_sign",
                  "rsa.sign", "rsa.verify", "ecdsa.", "x509.", "ed25519.",
                  "aws_lc_rs::signature", "ring::signature",
-                 "crypto.signature", "openssl::digest", "ssh-rsa", "ecdsa-sha2"),
+                 "crypto.signature", "openssl::digest", "openssl_sign", "openssl_verify",
+                 "sodium_crypto_sign_detached", "sodium_crypto_sign_verify_detached",
+                 "ssh-rsa", "ecdsa-sha2"),
     "codesign": ("gpg", "cosign", "witness", "signtool", "jarsigner", "codesign", "minisign", "openssl"),
     "key-files": ("-----begin", "ssh-rsa aaaa", "ecdsa-sha2-nistp", "ssh-ed25519 aaaa"),
     "crypto-libs": ("crypto", "jwt", "jose", "jwk", "pgp", "gpg", "ssl", "tls", "rsa", "ecdsa",
@@ -445,7 +466,7 @@ def classify_path(rel: str) -> str:
     if any(seg in ("vendor", "node_modules", "third_party") for seg in parts[:-1]):
         return "vendored"
     if (any(seg in ("test", "tests", "__tests__", "__mocks__", "__snapshots__", "cypress",
-                    "spec", "fixtures", "__fixtures__", "e2e", "testdata",
+                    "spec", "fixtures", "__fixtures__", "e2e", "testdata", "test-d",
                     "benches", "bogo", "test-ca", "rustls-test", "rustls-provider-test", ".sniffler") for seg in parts[:-1])
             or base == "test-map.json"
             or "make/config/pebble/" in p
@@ -456,7 +477,7 @@ def classify_path(rel: str) -> str:
             or orig_base.endswith(("Test.java", "Tests.java", "Test.cs", "Tests.cs"))
             or base.startswith("test_")):
         return "tests"
-    if (any(seg in ("doc", "docs", "rfcs", "examples", "migrations", "website", "manual") for seg in parts[:-1])
+    if (any(seg in ("doc", "docs", "rfcs", "examples", "cookbook", "website", "manual") for seg in parts[:-1])
             or base.startswith(("changelog", "readme", "license", "contributing"))
             or base.endswith(DOC_EXTS)
             or base.endswith((".svg", ".d.ts", ".schema.json"))):
@@ -499,7 +520,7 @@ def _record_skip(skipped, reason, skipped_files=None, rel_path=None):
             bucket.append(norm)
 
 
-def iter_files(root, excludes, self_dir, pqcignore_rules=None, pqcignore_hits=None, skipped=None, only_files=None, skipped_files=None):
+def iter_files(root, excludes, self_dir, pqcignore_rules=None, pqcignore_hits=None, skipped=None, only_files=None, skipped_files=None, lockfiles=None):
     excludes = [_strip_dot_slash(g) for g in excludes]
     gi_by_dir = {"": load_gitignore(root, "")}
     pqcignore_rules = pqcignore_rules or []
@@ -531,19 +552,23 @@ def iter_files(root, excludes, self_dir, pqcignore_rules=None, pqcignore_hits=No
         dirnames[:] = kept_dirs
 
         for fn in filenames:
-            if fn in SKIP_FILES:
+            is_skip_file = fn in SKIP_FILES
+            if is_skip_file and not (lockfiles is not None and fn in LOCKFILE_NAMES):
                 continue
             path = os.path.join(dirpath, fn)
             # NTFS junctions are directories only; os.path.islink() + commonpath below cover files.
             if os.path.islink(path):
-                _record_skip(skipped, "symlink")
+                if not is_skip_file:
+                    _record_skip(skipped, "symlink")
                 continue
             try:
                 if os.path.commonpath([root_real, os.path.realpath(path)]) != root_real:
-                    _record_skip(skipped, "symlink")
+                    if not is_skip_file:
+                        _record_skip(skipped, "symlink")
                     continue
             except ValueError:
-                _record_skip(skipped, "symlink")
+                if not is_skip_file:
+                    _record_skip(skipped, "symlink")
                 continue
             rel = os.path.relpath(path, root)
             rel_posix = rel.replace("\\", "/")
@@ -553,7 +578,7 @@ def iter_files(root, excludes, self_dir, pqcignore_rules=None, pqcignore_hits=No
                 continue
             matched = match_pqcignore(rel_posix, fn, pqcignore_rules)
             if matched is not None:
-                if pqcignore_hits is not None:
+                if pqcignore_hits is not None and not is_skip_file:
                     pqcignore_hits.append((rel_posix, matched[0], matched[1]))
                 continue
             if any(
@@ -564,11 +589,18 @@ def iter_files(root, excludes, self_dir, pqcignore_rules=None, pqcignore_hits=No
                 continue
             try:
                 if os.path.getsize(path) > MAX_BYTES:
-                    _record_skip(skipped, "oversized", skipped_files, rel_posix)
+                    if not is_skip_file:
+                        _record_skip(skipped, "oversized", skipped_files, rel_posix)
                     continue
             except OSError:
-                _record_skip(skipped, "permission_error")
+                if not is_skip_file:
+                    _record_skip(skipped, "permission_error")
                 continue
+            if is_skip_file:
+                lockfiles.append(rel_posix)
+                continue
+            if lockfiles is not None and fn in MANIFEST_DEP_NAMES:
+                lockfiles.append(rel_posix)
             yield path, rel, fn
 
 
@@ -641,21 +673,21 @@ def _detect_go_124_plus(root, file_path=None, cache=None):
     return parent_val
 
 
-def _package_json_dep_lines(file_lines):
-    """Return 1-indexed line numbers of dependency entries in package.json.
+def _json_section_lines(file_lines, target_keys, keys_only=True):
+    """Return 1-indexed line numbers matching top-level JSON sections.
 
-    Tokenizes the JSON (string-aware) instead of counting braces per line, so
-    single-line/inline dependency objects are found and braces inside string
-    values cannot corrupt section tracking (e.g. leak "scripts" entries).
+    When keys_only=True, returns only object-key lines directly inside target_keys
+    objects (e.g. package.json dependencies). When keys_only=False, returns every
+    line covered by values of target_keys (e.g. composer.json suggest/description).
     """
-    allowed_keys = {"dependencies", "devDependencies", "peerDependencies", "optionalDependencies"}
     text = "\n".join(file_lines)
-    dep_lines = set()
-    # Stack frames: [kind, pending_key, is_dep_section]; kind is "{" or "[".
+    matched_lines = set()
+    # Stack frames: [kind, pending_key, in_target]; kind is "{" or "[".
     stack = []
     i, n, line = 0, len(text), 1
     while i < n:
         ch = text[i]
+        in_parent_target = bool(stack and stack[-1][2])
         if ch == "\n":
             line += 1
             i += 1
@@ -672,23 +704,41 @@ def _package_json_dep_lines(file_lines):
                     i += 1
                     break
                 i += 1
+            end_line = line
+            in_target_scalar = (
+                not keys_only and len(stack) == 1 and stack[0][0] == "{"
+                and stack[0][1] in target_keys
+            )
+            if in_target_scalar or (not keys_only and in_parent_target):
+                for ln in range(start_line, end_line + 1):
+                    matched_lines.add(ln)
             if stack and stack[-1][0] == "{" and stack[-1][1] is None:
-                # A string where a key is expected: it is an object key.
                 try:
                     key = json.loads(text[start:i])
                 except ValueError:
                     key = text[start + 1:i - 1]
                 stack[-1][1] = key
-                if stack[-1][2]:
-                    dep_lines.add(start_line)
+                if keys_only and stack[-1][2]:
+                    matched_lines.add(start_line)
         elif ch in "{[":
             is_dep = (
                 ch == "{" and len(stack) == 1 and stack[0][0] == "{"
-                and stack[0][1] in allowed_keys
+                and stack[0][1] in target_keys
             )
-            stack.append([ch, None, is_dep])
+            if keys_only:
+                frame_target = is_dep
+            else:
+                frame_target = in_parent_target or (
+                    len(stack) == 1 and stack[0][0] == "{"
+                    and stack[0][1] in target_keys
+                )
+                if frame_target:
+                    matched_lines.add(line)
+            stack.append([ch, None, frame_target])
             i += 1
         elif ch in "}]":
+            if not keys_only and in_parent_target:
+                matched_lines.add(line)
             if stack:
                 stack.pop()
             if stack and stack[-1][0] == "{":
@@ -699,8 +749,209 @@ def _package_json_dep_lines(file_lines):
                 stack[-1][1] = None
             i += 1
         else:
+            if not keys_only and in_parent_target and not ch.isspace():
+                matched_lines.add(line)
             i += 1
-    return dep_lines
+    return matched_lines
+
+
+def _package_json_dep_lines(file_lines):
+    """Return 1-indexed line numbers of dependency entries in package.json."""
+    allowed_keys = {"dependencies", "devDependencies", "peerDependencies", "optionalDependencies"}
+    return _json_section_lines(file_lines, allowed_keys, keys_only=True)
+
+
+def _composer_json_dep_lines(file_lines):
+    """Return 1-indexed line numbers of dependency entries in composer.json."""
+    return _json_section_lines(file_lines, {"require", "require-dev"}, keys_only=True)
+
+
+def _composer_json_prose_lines(file_lines):
+    """Return 1-indexed line numbers under non-code prose/metadata fields in composer.json."""
+    return _json_section_lines(file_lines, {"suggest", "description", "keywords"}, keys_only=False)
+
+
+def _toml_scan_state(text, bracket_depth, multiline_delim):
+    """Advance bracket depth and triple-quoted string state across a single TOML line fragment."""
+    i, n = 0, len(text)
+    in_str = ""
+    while i < n:
+        if multiline_delim:
+            if multiline_delim == '"""' and text[i] == "\\":
+                i += 2
+                continue
+            if text.startswith(multiline_delim, i):
+                i += 3
+                multiline_delim = ""
+                continue
+            i += 1
+            continue
+        ch = text[i]
+        if in_str:
+            if in_str == '"' and ch == "\\":
+                i += 2
+                continue
+            if ch == in_str:
+                in_str = ""
+            i += 1
+            continue
+        if ch == "#":
+            break
+        if text.startswith('"""', i) or text.startswith("'''", i):
+            multiline_delim = text[i:i + 3]
+            i += 3
+            continue
+        if ch in ('"', "'"):
+            in_str = ch
+            i += 1
+            continue
+        if ch == "[":
+            bracket_depth += 1
+        elif ch == "]" and bracket_depth > 0:
+            bracket_depth -= 1
+        i += 1
+    return bracket_depth, multiline_delim
+
+
+_PYPROJECT_META_KEYS = {
+    "keywords", "description", "classifiers", "urls",
+    "readme", "homepage", "repository", "documentation",
+}
+_TOML_KEY_ASSIGN_RX = re.compile(r'^\s*([A-Za-z0-9_-]+)\s*=\s*(.*)$')
+
+
+def _pyproject_toml_skip_lines(file_lines):
+    """Return 1-indexed line numbers in pyproject.toml pytest sections and package metadata fields."""
+    skip = set()
+    section = ""
+    skip_val_active = False
+    bracket_depth = 0
+    multiline_delim = ""
+    for idx, ln in enumerate(file_lines, 1):
+        if skip_val_active:
+            skip.add(idx)
+            bracket_depth, multiline_delim = _toml_scan_state(ln, bracket_depth, multiline_delim)
+            if bracket_depth == 0 and not multiline_delim:
+                skip_val_active = False
+            continue
+        if multiline_delim:
+            _, multiline_delim = _toml_scan_state(ln, 0, multiline_delim)
+            continue
+        s = ln.strip()
+        if s.startswith("["):
+            section = s.split("]", 1)[0].strip("[] ").lower()
+            continue
+        if not s or s.startswith("#"):
+            continue
+        if (section == "tool.pytest" or section.startswith("tool.pytest.")
+                or section in ("project.urls", "tool.poetry.urls")):
+            skip.add(idx)
+            continue
+        if section in ("project", "tool.poetry"):
+            m = _TOML_KEY_ASSIGN_RX.match(ln)
+            if m and m.group(1).lower() in _PYPROJECT_META_KEYS:
+                skip.add(idx)
+                bracket_depth, multiline_delim = _toml_scan_state(m.group(2), 0, "")
+                if bracket_depth > 0 or multiline_delim:
+                    skip_val_active = True
+            else:
+                m_any = _TOML_KEY_ASSIGN_RX.match(ln)
+                if m_any:
+                    _, multiline_delim = _toml_scan_state(m_any.group(2), 0, "")
+    return skip
+
+
+_RUST_CHAR_LIT_RX = re.compile(r"'(?:\\(?:[nrt0\\'\"abfv]|x[0-9a-fA-F]{2}|u\{[0-9a-fA-F_]+\})|[^'\\])'")
+_RUST_RAW_STR_START_RX = re.compile(r'b?r(#*)"')
+
+
+def _rust_cfg_test_lines(file_lines):
+    """Return 1-indexed line numbers belonging to inline #[cfg(test)] items/modules in Rust."""
+    test_lines = set()
+    block_comment_depth = 0
+    in_str = False
+    raw_hashes = -1
+    brace_depth = 0
+    pending_cfg_test = False
+    test_depths = []
+    for lineno, line in enumerate(file_lines, 1):
+        was_in_test = bool(test_depths or pending_cfg_test)
+        line_hit_cfg = False
+        i, n = 0, len(line)
+        while i < n:
+            if block_comment_depth > 0:
+                if line.startswith("/*", i):
+                    block_comment_depth += 1
+                    i += 2
+                elif line.startswith("*/", i):
+                    block_comment_depth -= 1
+                    i += 2
+                else:
+                    i += 1
+                continue
+            if raw_hashes >= 0:
+                if line[i] == '"' and line.startswith("#" * raw_hashes, i + 1):
+                    i += 1 + raw_hashes
+                    raw_hashes = -1
+                else:
+                    i += 1
+                continue
+            if in_str:
+                if line[i] == "\\":
+                    i += 2
+                    continue
+                if line[i] == '"':
+                    in_str = False
+                i += 1
+                continue
+            if line.startswith("//", i):
+                break
+            if line.startswith("/*", i):
+                block_comment_depth += 1
+                i += 2
+                continue
+            if line[i] in ("r", "b") and (i == 0 or not (line[i - 1].isalnum() or line[i - 1] == "_")):
+                mr = _RUST_RAW_STR_START_RX.match(line, i)
+                if mr:
+                    raw_hashes = len(mr.group(1))
+                    i = mr.end()
+                    continue
+            if line[i] == '"':
+                in_str = True
+                i += 1
+                continue
+            if line[i] == "'":
+                mc = _RUST_CHAR_LIT_RX.match(line, i)
+                if mc:
+                    i = mc.end()
+                    continue
+                i += 1
+                continue
+            if line[i] == "#":
+                mt = _RUST_CFG_TEST_RX.match(line, i)
+                if mt:
+                    pending_cfg_test = True
+                    line_hit_cfg = True
+                    i = mt.end()
+                    continue
+            ch = line[i]
+            if ch == "{":
+                if pending_cfg_test:
+                    test_depths.append(brace_depth)
+                    pending_cfg_test = False
+                brace_depth += 1
+            elif ch == "}":
+                if brace_depth > 0:
+                    brace_depth -= 1
+                    if test_depths and brace_depth == test_depths[-1]:
+                        test_depths.pop()
+            elif ch == ";" and pending_cfg_test:
+                pending_cfg_test = False
+                line_hit_cfg = True
+            i += 1
+        if was_in_test or line_hit_cfg or test_depths or pending_cfg_test:
+            test_lines.add(lineno)
+    return test_lines
 
 
 def _cargo_toml_skip_lines(file_lines):
@@ -814,30 +1065,83 @@ def _yaml_first_list_item_is_pq(code_lines, start_idx):
     return False
 
 
+_PQ_WINDOW_MAX_BACK = 6
+_PQ_STMT_BOUNDARY_RX = re.compile(
+    r"(?:=|;|=>|(?<!:):(?!:)|\b(?:return|if|elif|else|case|default|def|class|func|fn|function|let|var|const|mut)\b)"
+)
+_PQ_OPEN_DELIM_RX = re.compile(r"[{[(]\s*$")
+
+
 def _window_has_pq(code_lines, idx):
-    """Check comment-stripped nearby lines within the same brace block for PQ_LINE."""
-    lo_bound = max(0, idx - 8)
-    hi_bound = min(len(code_lines), idx + 4)
+    """Check if line idx belongs to an active PQ group list/block (conservative).
+
+    1. Opening line ending with '{', '[', or '(' (e.g. CurvePreferences: []tls.CurveID{):
+       only match if the FIRST non-empty entry on the following lines has PQ_LINE.
+    2. Bare element line (no assignment/statement/delimiter/control keyword):
+       scan backward up to _PQ_WINDOW_MAX_BACK lines within the same unclosed list/block;
+       stop on blank lines, closing delimiters, semicolons, or statement/branch boundaries.
+    """
+    cur_stripped = code_lines[idx].strip()
+    if _PQ_OPEN_DELIM_RX.search(cur_stripped):
+        for j in range(idx + 1, min(len(code_lines), idx + 4)):
+            nxt = code_lines[j].strip()
+            if not nxt:
+                continue
+            if nxt[0] in "}])":
+                return False
+            return bool(PQ_LINE.search(nxt))
+        return False
+    if any(ch in cur_stripped for ch in "{}[];") or _PQ_STMT_BOUNDARY_RX.search(cur_stripped):
+        return False
+    lo_bound = max(0, idx - _PQ_WINDOW_MAX_BACK)
     for j in range(idx - 1, lo_bound - 1, -1):
-        cl = code_lines[j]
-        if "}" in cl:
+        cl = code_lines[j].strip()
+        if not cl:
+            break
+        if any(ch in cl for ch in "}]);"):
+            break
+        if any(ch in cl for ch in "{[("):
+            cut = max(cl.rfind("{"), cl.rfind("["), cl.rfind("("))
+            if PQ_LINE.search(cl[cut + 1:]):
+                return True
+            break
+        if _PQ_STMT_BOUNDARY_RX.search(cl):
             break
         if PQ_LINE.search(cl):
             return True
-        if "{" in cl:
-            break
-    for j in range(idx + 1, hi_bound):
-        cl = code_lines[j]
-        if "{" in cl:
-            break
-        if PQ_LINE.search(cl):
-            return True
-        if "}" in cl:
-            break
     return False
 
 
-def scan(root, excludes, pqcignore_rules=None, pqcignore_hits=None, long_line_skips=None, skipped=None, only_files=None, skipped_files=None, hit_snippets=None):
+def _in_multiline_header(file_lines, lineno, header_rx, max_back=12):
+    """Return True if lineno sits inside a multi-line literal/collection opened by header_rx."""
+    idx = lineno - 1
+    cur = _strip_comment_text(file_lines[idx]).strip()
+    if not cur or cur[0] not in ('"', "'", "b", "r", "f"):
+        return False
+    for j in range(idx - 1, max(-1, idx - max_back - 1), -1):
+        prev = _strip_comment_text(file_lines[j]).strip()
+        if not prev:
+            continue
+        if any(ch in prev for ch in ")]};"):
+            return False
+        if any(ch in prev for ch in "([{"):
+            return bool(header_rx.search(prev))
+    return False
+
+
+def scan(
+    root,
+    excludes,
+    pqcignore_rules=None,
+    pqcignore_hits=None,
+    long_line_skips=None,
+    skipped=None,
+    only_files=None,
+    skipped_files=None,
+    hit_snippets=None,
+    lockfiles=None,
+    python_edges=None,
+):
     self_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     scripts_dir = os.path.dirname(os.path.abspath(__file__))
     if scripts_dir not in sys.path:
@@ -847,7 +1151,7 @@ def scan(root, excludes, pqcignore_rules=None, pqcignore_hits=None, long_line_sk
     # Dedupe by (rule, file): keep first hit and track occurrence count
     deduped = {}
     files_scanned = 0
-    for path, rel, fn in iter_files(root, excludes, self_dir, pqcignore_rules, pqcignore_hits, skipped, only_files, skipped_files):
+    for path, rel, fn in iter_files(root, excludes, self_dir, pqcignore_rules, pqcignore_hits, skipped, only_files, skipped_files, lockfiles=lockfiles):
         try:
             with open(path, "rb") as f:
                 head = f.read(2048)
@@ -862,10 +1166,12 @@ def scan(root, excludes, pqcignore_rules=None, pqcignore_hits=None, long_line_sk
             _record_skip(skipped, "permission_error")
             continue
         files_scanned += 1
+        rel_posix = rel.replace("\\", "/")
         path_type = classify_path(rel)
-        py_parsed, py_string_lines, py_ast_hits = False, set(), []
+        py_parsed, py_string_lines, py_ast_hits, py_ast_edges = False, set(), [], []
         if fn.endswith(".py"):
-            py_parsed, py_string_lines, py_ast_hits, _ = ast_python.analyze_python(text)
+            py_parsed, py_string_lines, py_ast_hits, py_ast_edges = ast_python.analyze_python(text)
+        file_has_finding = False
         text_low = text.lower()
         active_rules = [
             r for r in COMPILED
@@ -874,7 +1180,15 @@ def scan(root, excludes, pqcignore_rules=None, pqcignore_hits=None, long_line_sk
         ]
         file_lines = text.splitlines()
         pkg_dep_lines = _package_json_dep_lines(file_lines) if fn == "package.json" else None
+        composer_dep_lines = _composer_json_dep_lines(file_lines) if fn == "composer.json" else None
+        composer_prose_lines = _composer_json_prose_lines(file_lines) if fn == "composer.json" else None
         cargo_skip_lines = _cargo_toml_skip_lines(file_lines) if fn == "Cargo.toml" else None
+        pyproject_skip_lines = _pyproject_toml_skip_lines(file_lines) if fn == "pyproject.toml" else None
+        rust_test_lines = (
+            _rust_cfg_test_lines(file_lines)
+            if fn.endswith(".rs") and "cfg(" in text_low and "test" in text_low
+            else None
+        )
         code_lines = None
         is_go = fn.endswith(".go")
         is_yaml = fn.endswith((".yaml", ".yml"))
@@ -900,16 +1214,23 @@ def scan(root, excludes, pqcignore_rules=None, pqcignore_hits=None, long_line_sk
                 continue
             if py_parsed and lineno in py_string_lines:
                 continue
+            if composer_prose_lines is not None and lineno in composer_prose_lines:
+                continue
+            effective_path_type = "tests" if (rust_test_lines and lineno in rust_test_lines) else path_type
             line_code = None
             line_is_pq = None
             line_has_tls13 = None
             is_comment = None
             for rid, cat, sev, rx, note, _globs in active_rules:
-                if rid == "crypto-libs":
+                if rid in ("crypto-libs", "pqc-present"):
                     if pkg_dep_lines is not None and lineno not in pkg_dep_lines:
                         continue
-                    if cargo_skip_lines is not None and lineno in cargo_skip_lines:
+                    if composer_dep_lines is not None and lineno not in composer_dep_lines:
                         continue
+                if rid == "crypto-libs" and cargo_skip_lines is not None and lineno in cargo_skip_lines:
+                    continue
+                if rid in ("crypto-libs", "tls-protocols", "pqc-present") and pyproject_skip_lines is not None and lineno in pyproject_skip_lines:
+                    continue
                 if rx.search(line):
                     cur_rid, cur_sev, cur_note = rid, sev, note
                     if line_code is None:
@@ -919,7 +1240,21 @@ def scan(root, excludes, pqcignore_rules=None, pqcignore_hits=None, long_line_sk
                         continue
                     if fn.endswith(".rs") and cur_rid in ("tls-protocols", "kex-ecdh") and _RUST_WIRE_CODE_LINE.search(line_code):
                         continue
+                    if fn.endswith(".rs") and cur_rid == "ecc-keygen" and _RUST_USE_IMPORT_RX.match(line_code) and not _RUST_KEYGEN_CALL_RX.search(line_code):
+                        continue
                     if cur_rid == "jwt-sig" and _QUOTED_ERROR_JWT.search(line_code):
+                        continue
+                    if cur_rid == "kex-ecdh" and not _KEX_REAL_CALL_RX.search(line_code) and (
+                        _UNSUPPORTED_CONST_RX.search(line_code)
+                        or _QUOTED_ERROR_KEX.search(line_code)
+                        or _in_multiline_header(file_lines, lineno, _UNSUPPORTED_CONST_RX)
+                        or _in_multiline_header(file_lines, lineno, _QUOTED_ERROR_KEX)
+                    ):
+                        continue
+                    if cur_rid == "rsa-sign" and not _RSA_NON_SSH_SIGN_RX.search(line_code) and (
+                        _SSH_PREFIX_CONST_RX.search(line_code)
+                        or _in_multiline_header(file_lines, lineno, _SSH_PREFIX_CONST_RX)
+                    ):
                         continue
                     if cur_rid == "tls-groups" and fn.endswith(".go") and (
                         _GO_CURVE_DYNAMIC_APPEND.search(line_code)
@@ -979,11 +1314,11 @@ def scan(root, excludes, pqcignore_rules=None, pqcignore_hits=None, long_line_sk
                                 cur_note = "Allows TLS 1.2 fallback; Go 1.24+ still negotiates TLS 1.3 + X25519MLKEM768 by default."
 
                     # Confidence & downweighting for tests/docs/vendored/comments
-                    if path_type in ("tests", "docs", "vendored"):
+                    if effective_path_type in ("tests", "docs", "vendored"):
                         confidence = "low"
                         if cur_rid not in ("pqc-present", "tls-groups-pq", "key-files"):
                             cur_sev = "INFO"
-                    elif is_comment and cur_rid not in ("pqc-present", "tls-groups-pq"):
+                    elif is_comment:
                         confidence = "low"
                         cur_sev = "INFO"
                     elif cur_sev in ("HIGH", "MEDIUM"):
@@ -997,17 +1332,18 @@ def scan(root, excludes, pqcignore_rules=None, pqcignore_hits=None, long_line_sk
                     norm_snip = " ".join(snippet[:140].split())
 
                     key = (cur_rid, rel)
+                    file_has_finding = True
                     if hit_snippets is not None:
-                        hit_snippets.setdefault((cur_rid, rel.replace("\\", "/")), []).append(norm_snip)
+                        hit_snippets.setdefault((cur_rid, rel_posix), []).append(norm_snip)
                     if key not in deduped:
                         deduped[key] = {
                             "rule": cur_rid,
                             "category": cat,
                             "severity": cur_sev,
                             "confidence": confidence,
-                            "path_type": path_type,
+                            "path_type": effective_path_type,
                             "config_source": classify_config_source(rel, snippet, cur_rid),
-                            "file": rel.replace("\\", "/"),
+                            "file": rel_posix,
                             "line": lineno,
                             "lines": [lineno],
                             "count": 1,
@@ -1018,10 +1354,11 @@ def scan(root, excludes, pqcignore_rules=None, pqcignore_hits=None, long_line_sk
                         deduped[key]["count"] += 1
                         if lineno not in deduped[key]["lines"]:
                             deduped[key]["lines"].append(lineno)
-                        # Upgrade if a non-comment line or higher-severity hit is seen later in the same file
+                        # Upgrade if a non-comment/non-test line or higher-severity hit is seen later in the same file
                         if _should_upgrade_finding(deduped[key], confidence, cur_sev):
                             deduped[key]["confidence"] = confidence
                             deduped[key]["severity"] = cur_sev
+                            deduped[key]["path_type"] = effective_path_type
                             deduped[key]["config_source"] = classify_config_source(rel, snippet, cur_rid)
                             deduped[key]["line"] = lineno
                             deduped[key]["snippet"] = snippet[:140]
@@ -1048,9 +1385,10 @@ def scan(root, excludes, pqcignore_rules=None, pqcignore_hits=None, long_line_sk
                 snippet = redact_secrets(raw_ln)
                 norm_snip = " ".join(snippet[:140].split())
                 key = (ast_rid, rel)
+                file_has_finding = True
                 if key not in deduped:
                     if hit_snippets is not None:
-                        hit_snippets.setdefault((ast_rid, rel.replace("\\", "/")), []).append(norm_snip)
+                        hit_snippets.setdefault((ast_rid, rel_posix), []).append(norm_snip)
                     deduped[key] = {
                         "rule": ast_rid,
                         "category": cat,
@@ -1058,7 +1396,7 @@ def scan(root, excludes, pqcignore_rules=None, pqcignore_hits=None, long_line_sk
                         "confidence": confidence,
                         "path_type": path_type,
                         "config_source": classify_config_source(rel, snippet, ast_rid),
-                        "file": rel.replace("\\", "/"),
+                        "file": rel_posix,
                         "line": ast_lineno,
                         "lines": [ast_lineno],
                         "count": 1,
@@ -1071,7 +1409,7 @@ def scan(root, excludes, pqcignore_rules=None, pqcignore_hits=None, long_line_sk
                         deduped[key]["lines"].sort()
                         deduped[key]["count"] += 1
                         if hit_snippets is not None:
-                            hit_snippets.setdefault((ast_rid, rel.replace("\\", "/")), []).append(norm_snip)
+                            hit_snippets.setdefault((ast_rid, rel_posix), []).append(norm_snip)
                     if _should_upgrade_finding(deduped[key], confidence, cur_sev):
                         deduped[key]["confidence"] = confidence
                         deduped[key]["severity"] = cur_sev
@@ -1079,6 +1417,8 @@ def scan(root, excludes, pqcignore_rules=None, pqcignore_hits=None, long_line_sk
                         deduped[key]["line"] = ast_lineno
                         deduped[key]["snippet"] = snippet[:140]
                         deduped[key]["note"] = cur_note
+        if python_edges is not None and fn.endswith(".py") and (py_ast_edges or file_has_finding):
+            python_edges[rel_posix] = py_ast_edges if py_parsed else []
     return list(deduped.values()), files_scanned
 
 
@@ -1239,6 +1579,13 @@ def render_sarif(findings):
             "fullDescription": {"text": note},
             "defaultConfiguration": {"level": SARIF_LEVELS.get(sev, "note")},
         })
+    rules_meta.append({
+        "id": "tls-groups-pq",
+        "name": "tls-groups-pq",
+        "shortDescription": {"text": "[key-exchange] tls-groups-pq"},
+        "fullDescription": {"text": "Post-quantum hybrid group configured: good."},
+        "defaultConfiguration": {"level": SARIF_LEVELS["INFO"]},
+    })
     results = []
     for f in findings:
         msg = f"{f['note']} (matched: {f['snippet']})" if f.get("snippet") else f["note"]
@@ -1446,7 +1793,16 @@ def main():
     skipped_counts = {}
     skipped_files = {}
     hit_snippets = {}
-    findings, n = scan(root, args.exclude, pqcignore_rules, pqcignore_hits, long_line_skips, skipped_counts, only_files, skipped_files, hit_snippets)
+    want_cbom = bool(args.cbom or args.cbom_out)
+    want_graph = bool(args.graph or args.graph_out)
+    want_inventory = want_cbom or want_graph
+    collected_lockfiles = [] if want_inventory else None
+    python_edges = {} if want_graph else None
+    findings, n = scan(
+        root, args.exclude, pqcignore_rules, pqcignore_hits, long_line_skips,
+        skipped_counts, only_files, skipped_files, hit_snippets,
+        lockfiles=collected_lockfiles, python_edges=python_edges,
+    )
     findings.sort(key=lambda f: (SEV_ORDER[f["severity"]], f["rule"], f["file"], f["line"]))
 
     if args.write_baseline:
@@ -1458,10 +1814,8 @@ def main():
     if baseline_fps is not None:
         findings = [f for f in findings if finding_fingerprint(f, hit_snippets) not in baseline_fps]
 
-    def _build_json_payload(include_skill_version=False):
-        payload = {"schema_version": 1}
-        if include_skill_version:
-            payload["skill_version"] = SKILL_VERSION
+    def _build_json_payload():
+        payload = {"schema_version": 1, "skill_version": SKILL_VERSION}
         payload["files_scanned"] = n
         payload["findings"] = findings
         if is_repo_local:
@@ -1494,22 +1848,25 @@ def main():
         return True
 
     scripts_dir = os.path.dirname(os.path.abspath(__file__))
-    if (args.cbom or args.cbom_out or args.graph or args.graph_out) and scripts_dir not in sys.path:
-        sys.path.insert(0, scripts_dir)
+    lockfile_deps = None
+    if want_inventory:
+        if scripts_dir not in sys.path:
+            sys.path.insert(0, scripts_dir)
+        import cbom
+        lockfile_deps = cbom.extract_lockfile_deps(root, SKIP_DIRS, lockfiles=collected_lockfiles)
 
     if args.json_out:
-        if not _write_out(args.json_out, json.dumps(_build_json_payload(include_skill_version=True), indent=2)):
+        if not _write_out(args.json_out, json.dumps(_build_json_payload(), indent=2)):
             return 2
     if args.sarif_out:
         if not _write_out(args.sarif_out, render_sarif(findings)):
             return 2
     if args.cbom_out:
-        import cbom
-        if not _write_out(args.cbom_out, json.dumps(cbom.build_cbom(findings, root, n, skill_version=SKILL_VERSION), indent=2)):
+        if not _write_out(args.cbom_out, json.dumps(cbom.build_cbom(findings, root, n, skill_version=SKILL_VERSION, lockfile_deps=lockfile_deps), indent=2)):
             return 2
     if args.graph_out:
         import graph
-        g_out = graph.build_graph(findings, root, n, skill_version=SKILL_VERSION)
+        g_out = graph.build_graph(findings, root, n, skill_version=SKILL_VERSION, lockfile_deps=lockfile_deps, python_edges=python_edges)
         if not _write_out(
             args.graph_out,
             graph.render_mermaid(g_out) if args.graph_format == "mermaid" else json.dumps(g_out, indent=2),
@@ -1521,11 +1878,10 @@ def main():
     elif args.sarif:
         print(render_sarif(findings))
     elif args.cbom:
-        import cbom
-        print(json.dumps(cbom.build_cbom(findings, root, n, skill_version=SKILL_VERSION), indent=2))
+        print(json.dumps(cbom.build_cbom(findings, root, n, skill_version=SKILL_VERSION, lockfile_deps=lockfile_deps), indent=2))
     elif args.graph:
         import graph
-        graph_data = graph.build_graph(findings, root, n, skill_version=SKILL_VERSION)
+        graph_data = graph.build_graph(findings, root, n, skill_version=SKILL_VERSION, lockfile_deps=lockfile_deps, python_edges=python_edges)
         if args.graph_format == "mermaid":
             print(graph.render_mermaid(graph_data))
         else:

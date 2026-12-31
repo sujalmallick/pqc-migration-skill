@@ -427,6 +427,129 @@ class TestRules(unittest.TestCase):
             pos, _ = scan_repo.scan(td, [])
             self.assertTrue(any(f["rule"] == "kex-ecdh" and f["severity"] == "HIGH" for f in pos), pos)
 
+    def test_rule_keywords_in_sync_with_rules_and_prefilter(self):
+        rule_ids = {rid for rid, _, _, _, _, _ in scan_repo.RULES}
+        kw_ids = set(scan_repo._RULE_KEYWORDS.keys())
+        self.assertEqual(rule_ids, kw_ids, f"RULES vs _RULE_KEYWORDS mismatch: missing={rule_ids - kw_ids}, extra={kw_ids - rule_ids}")
+
+        compiled_by_id = {rid: rx for rid, _, _, rx, _, _ in scan_repo.COMPILED}
+        for rid, kws in scan_repo._RULE_KEYWORDS.items():
+            self.assertTrue(kws, f"Empty keyword tuple for rule {rid}")
+            for kw in kws:
+                self.assertIsInstance(kw, str)
+                self.assertTrue(kw, f"Empty keyword in {rid}")
+                self.assertEqual(kw, kw.lower(), f"Keyword {kw!r} in {rid} must be lowercase")
+
+        # Representative positive sample per rule must pass both prefilter and regex.
+        samples = {
+            "kex-ecdh": "crypto.createECDH('prime256v1')",
+            "tls-groups": "ssl_ecdh_curve X25519;",
+            "tls-protocols": "ssl_protocols TLSv1.2;",
+            "tls-policy": "ssl_policy ELBSecurityPolicy-2016-08",
+            "old-runtime": "FROM python:3.11-slim",
+            "rsa-encrypt": "crypto.publicEncrypt(pub, buf)",
+            "pgp-encrypt": "gpg --encrypt file.txt",
+            "rsa-keygen": "rsa.generate_private_key(65537, 2048)",
+            "ecc-keygen": "ec.generate_private_key(ec.SECP256R1())",
+            "dsa-keygen": "dsa.generate_private_key(2048)",
+            "jwt-sig": "jwt.sign(p, k, { algorithm: 'RS256' })",
+            "rsa-sign": "crypto.createSign('SHA256')",
+            "codesign": "cosign sign myimage:latest",
+            "key-files": "-----BEGIN RSA PRIVATE KEY-----",
+            "crypto-libs": 'jsonwebtoken = "9.0.0"',
+            "tls-pinning": "CertificatePinner.Builder()",
+            "backup-upload": "pg_dump mydb > dump.sql",
+            "pqc-present": "ssl_ecdh_curve X25519MLKEM768:X25519;",
+        }
+        self.assertEqual(set(samples.keys()), rule_ids)
+
+        for rid, sample in samples.items():
+            with self.subTest(rule=rid, sample=sample):
+                kws = scan_repo._RULE_KEYWORDS[rid]
+                low = sample.lower()
+                self.assertTrue(any(kw in low for kw in kws), f"{rid} prefilter missed sample {sample!r}")
+                self.assertIsNotNone(compiled_by_id[rid].search(sample), f"{rid} regex missed sample {sample!r}")
+
+        # Every matching line across pos/ fixtures must pass its rule's keyword prefilter.
+        for rid in sorted(rule_ids):
+            pos_dir = os.path.join(FIXTURES_DIR, rid, "pos")
+            rx = compiled_by_id[rid]
+            kws = scan_repo._RULE_KEYWORDS[rid]
+            for fn in sorted(os.listdir(pos_dir)):
+                fpath = os.path.join(pos_dir, fn)
+                if not os.path.isfile(fpath):
+                    continue
+                with open(fpath, encoding="utf-8", errors="replace") as fh:
+                    for lineno, line in enumerate(fh, 1):
+                        if rx.search(line):
+                            low = line.lower()
+                            self.assertTrue(
+                                any(kw in low for kw in kws),
+                                f"{rid} prefilter skipped regex-matching line {rid}/pos/{fn}:{lineno}: {line.strip()!r}",
+                            )
+
+    def test_round2_php_python_ffdhe_recall_and_rust_import(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as td:
+            with open(os.path.join(td, "sign.php"), "w", encoding="utf-8") as fh:
+                fh.write(
+                    "<?php\n"
+                    "openssl_sign($data, $sig, $priv);\n"
+                    "openssl_verify($data, $sig, $pub);\n"
+                    "sodium_crypto_sign_detached($msg, $sk);\n"
+                    "sodium_crypto_sign_verify_detached($sig, $msg, $pk);\n"
+                )
+            with open(os.path.join(td, "oauth.py"), "w", encoding="utf-8") as fh:
+                fh.write(
+                    "from cryptography.hazmat.primitives.asymmetric import padding\n"
+                    "sig = key.sign(data, padding.PKCS1v15(), hashes.SHA256())\n"
+                )
+            with open(os.path.join(td, "entry.sh"), "w", encoding="utf-8") as fh:
+                fh.write(
+                    "#!/bin/sh\n"
+                    "openssl dhparam -out /etc/dhparam.pem 2048\n"
+                    "curl -fsSL https://example.invalid/ffdhe3072.pem -o /etc/ffdhe.pem\n"
+                )
+            with open(os.path.join(td, "ec_import.rs"), "w", encoding="utf-8") as fh:
+                fh.write("use p256::ecdsa::{SigningKey, Signature};\n")
+            with open(os.path.join(td, "ec_gen.rs"), "w", encoding="utf-8") as fh:
+                fh.write(
+                    "use p256::ecdsa::SigningKey;\n"
+                    "let k = SigningKey::random(&mut OsRng);\n"
+                )
+
+            findings, _ = scan_repo.scan(td, [])
+            by_rf = {(f["rule"], f["file"]): f for f in findings}
+
+            self.assertIn(("rsa-sign", "sign.php"), by_rf)
+            self.assertEqual(by_rf[("rsa-sign", "sign.php")]["severity"], "MEDIUM")
+            self.assertEqual(by_rf[("rsa-sign", "sign.php")]["lines"], [2, 3, 4, 5])
+
+            self.assertIn(("rsa-sign", "oauth.py"), by_rf)
+            self.assertEqual(by_rf[("rsa-sign", "oauth.py")]["severity"], "MEDIUM")
+            self.assertEqual(by_rf[("rsa-sign", "oauth.py")]["lines"], [2])
+
+            self.assertIn(("kex-ecdh", "entry.sh"), by_rf)
+            self.assertEqual(by_rf[("kex-ecdh", "entry.sh")]["severity"], "HIGH")
+            self.assertEqual(by_rf[("kex-ecdh", "entry.sh")]["lines"], [2, 3])
+
+            self.assertNotIn(("ecc-keygen", "ec_import.rs"), by_rf)
+            self.assertIn(("ecc-keygen", "ec_gen.rs"), by_rf)
+            self.assertEqual(by_rf[("ecc-keygen", "ec_gen.rs")]["lines"], [2])
+
+            # Ensure every new positive line also satisfies the keyword prefilter.
+            for rid, sample in (
+                ("rsa-sign", "openssl_sign($d, $s, $k);"),
+                ("rsa-sign", "openssl_verify($d, $s, $k);"),
+                ("rsa-sign", "sodium_crypto_sign_detached($m, $k);"),
+                ("rsa-sign", "sodium_crypto_sign_verify_detached($s, $m, $k);"),
+                ("rsa-sign", "key.sign(data, padding.PKCS1v15(), hashes.SHA256())"),
+                ("kex-ecdh", "openssl dhparam -out dh.pem 2048"),
+                ("kex-ecdh", "group = ffdhe4096"),
+            ):
+                kws = scan_repo._RULE_KEYWORDS[rid]
+                self.assertTrue(any(kw in sample.lower() for kw in kws), f"{rid} prefilter missed {sample!r}")
+
 
 if __name__ == "__main__":
     unittest.main()

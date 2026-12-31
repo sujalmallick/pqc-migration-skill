@@ -45,7 +45,7 @@ Always pair classical + PQ for key exchange. Defaults: `ML-KEM-768`, `ML-DSA-65`
 
 ## 5. Verification
 
-- Live TLS: `python scripts/check_tls.py yourdomain.com` (OpenSSL 3.5+; last checked: 2026-12-11, source: https://github.com/openssl/openssl/releases/tag/openssl-3.5.0).
+- Live TLS: `python scripts/check_tls.py yourdomain.com` (OpenSSL 3.5+; last checked: 2026-12-11, source: https://github.com/openssl/openssl/releases/tag/openssl-3.5.0). Pass `--strict` in CI to fail with exit `3` on `UNTESTABLE_LOCALLY` (default exits `0`; `1` = `CLASSICAL_ONLY`/`NO_TLS13`/`ERROR`, takes precedence over `3`; `2` = usage/validation error).
 - Manual: `openssl s_client -connect host:443 -tls1_3 -groups X25519MLKEM768 </dev/null` (expect `Negotiated TLS1.3 group: X25519MLKEM768`).
 - Browser: Cloudflare Radar PQ check. Cert: `openssl x509 -in cert.pem -noout -text | grep -E "Public Key Algorithm|Signature Algorithm"`.
 - Re-run `scripts/scan_repo.py`; justify or fix any remaining `HIGH`.

@@ -1056,6 +1056,312 @@ class TestScannerCLI(unittest.TestCase):
             self.assertTrue(scan_repo._detect_go_124_plus(d, api_tls, cache))
             self.assertIn(os.path.normcase(api), cache)
 
+    def test_classify_path_migrations_code_is_src(self):
+        import scan_repo
+        self.assertEqual(scan_repo.classify_path("src/migrations/001_encrypt.py"), "src")
+        self.assertEqual(scan_repo.classify_path("src/migrations/README.md"), "docs")
+
+    def test_comment_only_pqc_present_is_low_confidence(self):
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, "todo.py"), "w", encoding="utf-8") as fh:
+                fh.write("# TODO: migrate to ML-KEM later\n")
+            r = self._run(d, "--json")
+            self.assertEqual(r.returncode, 0, r.stderr)
+            findings = json.loads(r.stdout)["findings"]
+            pqc = [f for f in findings if f["rule"] == "pqc-present"]
+            self.assertEqual(len(pqc), 1)
+            self.assertEqual(pqc[0]["confidence"], "low")
+            self.assertEqual(pqc[0]["severity"], "INFO")
+
+            r_cbom = self._run(d, "--cbom")
+            self.assertEqual(r_cbom.returncode, 0, r_cbom.stderr)
+            assets = [c for c in json.loads(r_cbom.stdout)["components"] if c["type"] == "cryptographic-asset"]
+            self.assertEqual(len(assets), 1)
+            props = {p["name"]: p["value"] for p in assets[0]["properties"]}
+            self.assertNotEqual(props.get("pqc:migration_status"), "pqc")
+            self.assertEqual(props.get("pqc:migration_status"), "needs-review")
+
+    def test_pq_suppress_non_yaml_does_not_hide_unrelated_classical_lines(self):
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, "fallback.py"), "w", encoding="utf-8") as fh:
+                fh.write(
+                    "def modern():\n"
+                    "    return 'X25519MLKEM768'\n"
+                    "\n"
+                    "def legacy():\n"
+                    "    return 'X25519'\n"
+                )
+            with open(os.path.join(d, "branch.go"), "w", encoding="utf-8") as fh:
+                fh.write(
+                    "package p\n"
+                    "import \"crypto/tls\"\n"
+                    "func cfg(pq bool) *tls.Config {\n"
+                    "    if pq {\n"
+                    "        return &tls.Config{CurvePreferences: []tls.CurveID{tls.X25519MLKEM768}}\n"
+                    "    }\n"
+                    "    return &tls.Config{CurvePreferences: []tls.CurveID{tls.X25519}}\n"
+                    "}\n"
+                )
+            with open(os.path.join(d, "bad_order.go"), "w", encoding="utf-8") as fh:
+                fh.write(
+                    "package p\n"
+                    "import \"crypto/tls\"\n"
+                    "var c = &tls.Config{CurvePreferences: []tls.CurveID{\n"
+                    "    tls.X25519,\n"
+                    "    tls.X25519MLKEM768,\n"
+                    "}}\n"
+                )
+            with open(os.path.join(d, "good_order.go"), "w", encoding="utf-8") as fh:
+                fh.write(
+                    "package p\n"
+                    "import \"crypto/tls\"\n"
+                    "var c = &tls.Config{CurvePreferences: []tls.CurveID{\n"
+                    "    tls.X25519MLKEM768,\n"
+                    "    tls.X25519,\n"
+                    "}}\n"
+                )
+            r = self._run(d, "--json")
+            self.assertEqual(r.returncode, 0, r.stderr)
+            findings = json.loads(r.stdout)["findings"]
+            by_rf = {(f["rule"], f["file"]): f for f in findings}
+            self.assertIn(("kex-ecdh", "fallback.py"), by_rf)
+            self.assertEqual(by_rf[("kex-ecdh", "fallback.py")]["line"], 5)
+            self.assertIn(("tls-groups", "branch.go"), by_rf)
+            self.assertEqual(by_rf[("tls-groups", "branch.go")]["line"], 7)
+            self.assertIn(("tls-groups", "bad_order.go"), by_rf)
+            self.assertNotIn(("tls-groups", "good_order.go"), by_rf)
+            self.assertIn(("tls-groups-pq", "good_order.go"), by_rf)
+
+    def test_inventory_filter_parity_gitignore_exclude_diff(self):
+        with tempfile.TemporaryDirectory() as d:
+            subprocess.run(["git", "init", "-b", "main", d], check=True, capture_output=True)
+            subprocess.run(["git", "-C", d, "config", "user.email", "t@example.com"], check=True, capture_output=True)
+            subprocess.run(["git", "-C", d, "config", "user.name", "Test"], check=True, capture_output=True)
+
+            with open(os.path.join(d, ".gitignore"), "w", encoding="utf-8") as fh:
+                fh.write("ignored_dir/\n")
+
+            def _write_pkg(subdir, version):
+                folder = os.path.join(d, subdir)
+                os.makedirs(folder, exist_ok=True)
+                with open(os.path.join(folder, "package-lock.json"), "w", encoding="utf-8") as fh:
+                    json.dump({
+                        "lockfileVersion": 3,
+                        "packages": {"node_modules/jsonwebtoken": {"version": version}},
+                    }, fh)
+
+            _write_pkg("base_dir", "9.0.1")
+            _write_pkg("ignored_dir", "9.0.2")
+            subprocess.run(["git", "-C", d, "add", "."], check=True, capture_output=True)
+            subprocess.run(["git", "-C", d, "commit", "-m", "base"], check=True, capture_output=True)
+
+            _write_pkg("kept_dir", "9.0.3")
+            _write_pkg("excl_dir", "9.0.4")
+            subprocess.run(["git", "-C", d, "add", "."], check=True, capture_output=True)
+            subprocess.run(["git", "-C", d, "commit", "-m", "feat"], check=True, capture_output=True)
+
+            def _cbom_purls(*extra):
+                r = self._run(d, "--cbom", *extra)
+                self.assertEqual(r.returncode, 0, r.stderr)
+                return {c["purl"] for c in json.loads(r.stdout)["components"] if c["type"] == "library"}
+
+            def _graph_lockfiles(*extra):
+                r = self._run(d, "--graph", *extra)
+                self.assertEqual(r.returncode, 0, r.stderr)
+                return {n["label"] for n in json.loads(r.stdout)["nodes"] if n["kind"] == "lockfile"}
+
+            # .gitignore hides ignored_dir (9.0.2) from both CBOM and Graph
+            purls_all = _cbom_purls()
+            locks_all = _graph_lockfiles()
+            self.assertNotIn("pkg:npm/jsonwebtoken@9.0.2", purls_all)
+            self.assertNotIn("ignored_dir/package-lock.json", locks_all)
+            self.assertEqual(purls_all, {
+                "pkg:npm/jsonwebtoken@9.0.1",
+                "pkg:npm/jsonwebtoken@9.0.3",
+                "pkg:npm/jsonwebtoken@9.0.4",
+            })
+
+            # --exclude hides excl_dir (9.0.4) from both CBOM and Graph
+            purls_exc = _cbom_purls("--exclude", "excl_dir/**")
+            locks_exc = _graph_lockfiles("--exclude", "excl_dir/**")
+            self.assertEqual(purls_exc, {
+                "pkg:npm/jsonwebtoken@9.0.1",
+                "pkg:npm/jsonwebtoken@9.0.3",
+            })
+            self.assertEqual(locks_exc, {
+                "base_dir/package-lock.json",
+                "kept_dir/package-lock.json",
+            })
+
+            # --diff excludes unchanged base_dir (9.0.1) and respects --exclude too
+            purls_diff = _cbom_purls("--diff", "main~1", "--exclude", "excl_dir/**")
+            locks_diff = _graph_lockfiles("--diff", "main~1", "--exclude", "excl_dir/**")
+            self.assertEqual(purls_diff, {"pkg:npm/jsonwebtoken@9.0.3"})
+            self.assertEqual(locks_diff, {"kept_dir/package-lock.json"})
+
+    def test_rust_cfg_test_downgraded_and_not_cbom_pqc(self):
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, "jwk.rs"), "w", encoding="utf-8") as fh:
+                fh.write(
+                    "pub fn prod_alg() -> &'static str {\n"
+                    '    "RS256"\n'
+                    "}\n"
+                    "\n"
+                    "#[cfg(test)]\n"
+                    "mod tests {\n"
+                    "    #[test]\n"
+                    "    fn rejects_mldsa() {\n"
+                    '        let _s = r#"{ not a close } "#;\n'
+                    '        assert_eq!("ML-DSA-44", "ML-DSA-44");\n'
+                    '        let _alg = "ES256";\n'
+                    "    }\n"
+                    "}\n"
+                    "\n"
+                    "pub fn after_tests() -> &'static str {\n"
+                    '    "PS256"\n'
+                    "}\n"
+                )
+            r = self._run(d, "--json")
+            self.assertEqual(r.returncode, 0, r.stderr)
+            findings = json.loads(r.stdout)["findings"]
+            pqc = [f for f in findings if f["rule"] == "pqc-present"]
+            self.assertEqual(len(pqc), 1)
+            self.assertEqual(pqc[0]["path_type"], "tests")
+            self.assertEqual(pqc[0]["confidence"], "low")
+            self.assertEqual(pqc[0]["severity"], "INFO")
+
+            # Production RS256 (line 2) and PS256 after #[cfg(test)] (line 16) stay src/MEDIUM/high;
+            # test ES256 (line 11) must not downgrade the whole finding.
+            jwt = [f for f in findings if f["rule"] == "jwt-sig"]
+            self.assertEqual(len(jwt), 1)
+            self.assertEqual(jwt[0]["path_type"], "src")
+            self.assertEqual(jwt[0]["confidence"], "high")
+            self.assertEqual(jwt[0]["severity"], "MEDIUM")
+            self.assertIn(2, jwt[0]["lines"])
+            self.assertIn(16, jwt[0]["lines"])
+
+            # Only #[cfg(test)] jwt-sig file must stay tests/low/INFO.
+            with open(os.path.join(d, "header.rs"), "w", encoding="utf-8") as fh:
+                fh.write(
+                    "#[cfg(test)]\n"
+                    "mod tests {\n"
+                    "    fn t() {\n"
+                    '        let _a = "RS256";\n'
+                    "    }\n"
+                    "}\n"
+                )
+            r2 = self._run(d, "--json")
+            self.assertEqual(r2.returncode, 0, r2.stderr)
+            hdr = [f for f in json.loads(r2.stdout)["findings"] if f["file"] == "header.rs" and f["rule"] == "jwt-sig"]
+            self.assertEqual(len(hdr), 1)
+            self.assertEqual((hdr[0]["path_type"], hdr[0]["confidence"], hdr[0]["severity"]), ("tests", "low", "INFO"))
+
+            r_cbom = self._run(d, "--cbom")
+            self.assertEqual(r_cbom.returncode, 0, r_cbom.stderr)
+            pqc_assets = [
+                c for c in json.loads(r_cbom.stdout)["components"]
+                if c["type"] == "cryptographic-asset"
+                and any(p["name"] == "pqc:migration_status" and p["value"] == "pqc" for p in c.get("properties", []))
+            ]
+            self.assertEqual(pqc_assets, [])
+
+    def test_manifest_metadata_and_pytest_filterwarnings_suppressed(self):
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, "pyproject.toml"), "w", encoding="utf-8") as fh:
+                fh.write(
+                    "[project]\n"
+                    'name = "demo"\n'
+                    'keywords = ["ssl", "tls", "ml-dsa"]\n'
+                    'description = "Helpers for TLSv1.2 and ML-KEM"\n'
+                    'dependencies = ["cryptography>=42.0"]\n'
+                    "\n"
+                    "[tool.pytest.ini_options]\n"
+                    "filterwarnings = [\n"
+                    '    "ignore:TLSv1.1 is deprecated:DeprecationWarning",\n'
+                    '    "ignore:TLSv1.2 is deprecated:DeprecationWarning",\n'
+                    "]\n"
+                )
+            with open(os.path.join(d, "package.json"), "w", encoding="utf-8") as fh:
+                json.dump({
+                    "name": "demo",
+                    "keywords": ["ml-dsa", "kyber", "jose"],
+                    "dependencies": {"jsonwebtoken": "^9.0.0"},
+                }, fh, indent=2)
+                fh.write("\n")
+            with open(os.path.join(d, "composer.json"), "w", encoding="utf-8") as fh:
+                json.dump({
+                    "name": "demo/pkg",
+                    "description": "Supports openssl and ml-kem",
+                    "suggest": {"paragonie/sodium_compat": "Needed for EdDSA / crypto signing"},
+                    "require": {"firebase/php-jwt": "^6.10"},
+                }, fh, indent=2)
+                fh.write("\n")
+
+            r = self._run(d, "--json")
+            self.assertEqual(r.returncode, 0, r.stderr)
+            findings = json.loads(r.stdout)["findings"]
+            by_rf = {(f["rule"], f["file"]): f for f in findings}
+
+            # pyproject.toml: no tls-protocols, no pqc-present, crypto-libs only on dependencies line (line 5)
+            self.assertNotIn(("tls-protocols", "pyproject.toml"), by_rf)
+            self.assertNotIn(("pqc-present", "pyproject.toml"), by_rf)
+            self.assertIn(("crypto-libs", "pyproject.toml"), by_rf)
+            self.assertEqual(by_rf[("crypto-libs", "pyproject.toml")]["lines"], [5])
+
+            # package.json: keywords must not trigger pqc-present; dependency triggers crypto-libs
+            self.assertNotIn(("pqc-present", "package.json"), by_rf)
+            self.assertIn(("crypto-libs", "package.json"), by_rf)
+
+            # composer.json: suggest/description must not trigger crypto-libs or pqc-present; require still triggers crypto-libs
+            self.assertNotIn(("pqc-present", "composer.json"), by_rf)
+            self.assertIn(("crypto-libs", "composer.json"), by_rf)
+            self.assertEqual(by_rf[("crypto-libs", "composer.json")]["count"], 1)
+
+    def test_classify_path_test_d_and_cookbook(self):
+        import scan_repo
+        self.assertEqual(scan_repo.classify_path("test-d/index.test-d.ts"), "tests")
+        self.assertEqual(scan_repo.classify_path("packages/app/test-d/types.ts"), "tests")
+        self.assertEqual(scan_repo.classify_path("cookbook/jwt.md"), "docs")
+        self.assertEqual(scan_repo.classify_path("cookbook/verify.js"), "docs")
+        self.assertEqual(scan_repo.classify_path("src/migrations/001_encrypt.py"), "src")
+
+    def test_maven_pom_xml_scanned_as_manifest_and_cbom_dep(self):
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, "pom.xml"), "w", encoding="utf-8") as fh:
+                fh.write(
+                    "<project>\n"
+                    "  <properties><bc.version>1.78</bc.version></properties>\n"
+                    "  <dependencies>\n"
+                    "    <dependency>\n"
+                    "      <groupId>org.bouncycastle</groupId>\n"
+                    "      <artifactId>bcprov-jdk18on</artifactId>\n"
+                    "      <version>${bc.version}</version>\n"
+                    "    </dependency>\n"
+                    "    <dependency>\n"
+                    "      <groupId>io.jsonwebtoken</groupId>\n"
+                    "      <artifactId>jjwt-api</artifactId>\n"
+                    "      <version>0.12.6</version>\n"
+                    "    </dependency>\n"
+                    "  </dependencies>\n"
+                    "</project>\n"
+                )
+            r_json = self._run(d, "--json")
+            self.assertEqual(r_json.returncode, 0, r_json.stderr)
+            jdata = json.loads(r_json.stdout)
+            self.assertEqual(jdata["files_scanned"], 1)
+            self.assertTrue(any(f["rule"] == "crypto-libs" and f["file"] == "pom.xml" for f in jdata["findings"]))
+
+            r_cbom = self._run(d, "--cbom")
+            self.assertEqual(r_cbom.returncode, 0, r_cbom.stderr)
+            purls = {c["purl"] for c in json.loads(r_cbom.stdout)["components"] if c["type"] == "library"}
+            self.assertIn("pkg:maven/org.bouncycastle/bcprov-jdk18on@1.78", purls)
+            self.assertIn("pkg:maven/io.jsonwebtoken/jjwt-api@0.12.6", purls)
+
+            r_exc = self._run(d, "--exclude", "pom.xml", "--cbom")
+            self.assertEqual(r_exc.returncode, 0, r_exc.stderr)
+            libs_exc = [c for c in json.loads(r_exc.stdout)["components"] if c["type"] == "library"]
+            self.assertEqual(libs_exc, [])
+
 
 if __name__ == "__main__":
     unittest.main()

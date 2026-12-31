@@ -39,12 +39,13 @@ A single `check_tls.py` probe proves **server capability** with that PQ-capable 
 ## Self-Check (when running inside this repo)
 
 - Show report-validator CLI usage: `python tools/check_report.py --help` (or `-h`)
-- Validate the chat summary: `python tools/check_report.py <chat_summary.md>`
+- Validate the chat summary: `python tools/check_report.py <chat_summary.md>` (group related paths rather than dropping any distinct confirmed category — signing/attestation, Helm/CI keys, internal CA roots, encryption/key wrapping — while keeping the summary compact)
 - Validate the full report: `python tools/check_report.py --full pqc-report-full.md`
   - Rejects unguarded non-idempotent key-gen commands, unredacted secrets, banned overclaiming phrases, and missing action-plan columns (`Owner`, `Effort`, `Done`/`Completion`, `Regression`).
 
 ## Pre-Delivery Checklist
 
+- Confirm every distinct confirmed category in `pqc-report-full.md` is also represented in the chat summary (grouped onto shared lines if needed).
 - Never print raw secret values or private-key bodies (use `[REDACTED]` / `[content hidden]`).
 - Trace execution order in deploy/service scripts before claiming a change breaks deploys.
 - Prefer official vendor documentation over third-party blog posts; mark secondary-only claims `(verify)`.

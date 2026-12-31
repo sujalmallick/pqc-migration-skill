@@ -4,6 +4,29 @@
 - **Scanner & TLS reporting (`scan_repo.py`, `check_tls.py`, `SKILL.md`, `references/report-template.md`)**:
   - Add additive best-effort `config_source` (`config` | `hardcoded` | `unknown`) field to findings and markdown output (updates `tests/golden/{full.txt,report.json}`); dependency manifests (`MANIFESTS` / `crypto-libs`) stay `unknown`.
   - Note on `PQ_KEY_EXCHANGE_OK` verdicts that a live probe proves server capability with the probing client only, and add observed negotiated TLS groups guidance (`$ssl_curve` / server logs) and `Change Type` column in `report-template.md`.
+- **Scanner, AST & classification (`scan_repo.py`, `scan_paths.py`)**:
+  - Add `tls-groups-pq` rule metadata to SARIF `tool.driver.rules` so hybrid PQ findings never emit orphan `ruleId`s.
+  - Downgrade comment-only `pqc-present`/`tls-groups-pq` hits to `confidence="low"`, `severity="INFO"` (preventing false `pqc` status in CBOM).
+  - Track Rust `#[cfg(test)]` inline test blocks (brace-depth aware, skipping comments/strings/raw strings) and downgrade hits inside them to `path_type="tests"`, `confidence="low"`, `severity="INFO"`.
+  - Remove `"migrations"` from `docs` path classification so migration code stays `src`; add universal conventions `test-d` (`tests`) and `cookbook` (`docs`).
+  - Include `skill_version` in both `--json` stdout and `--json-out` payloads for schema parity.
+  - Tighten non-YAML `PQ_SUPPRESS` window heuristics so unrelated classical lines in separate branches/functions or reversed-order lists are not suppressed.
+  - Reduce manifest/FP noise: skip `pyproject.toml` `[tool.pytest]`/`filterwarnings` and metadata keys, restrict `package.json` `pqc-present` to dependency sections, restrict `composer.json` `crypto-libs`/`pqc-present` to `require`/`require-dev`, skip bare Rust `use p256::`/`use p384::` imports in `ecc-keygen`, skip SSH prefix/blocklist constants in `rsa-sign`, and skip unsupported-curve deny-lists/error literals in `kex-ecdh`.
+  - Improve recall: detect PHP `openssl_sign`/`openssl_verify`/`sodium_crypto_sign_detached`/`sodium_crypto_sign_verify_detached`, Python `padding.PKCS1v15()`, and shell/infra `openssl dhparam` / `ffdhe*` (with `_RULE_KEYWORDS` sync test).
+  - Collect filtered lockfiles and `MANIFEST_DEP_NAMES` (`pom.xml`) during `iter_files()` and cache Python AST edges in `scan()` for single-pass reuse across `cbom.py` and `graph.py`.
+- **CBOM & Graph (`cbom.py`, `graph.py`)**:
+  - Exclude operational leads (`backup-upload`) from CycloneDX `cryptographic-asset` components (counted in `pqc:operational_leads_excluded`).
+  - Map `rsa-keygen` and `ecc-keygen` to primitive `"unknown"` when usage context is unavailable; emit `pqc:migration_status="needs-review"` for low-confidence/non-prod `pqc-present`/`tls-groups-pq` hits.
+  - Emit primary upgraded `finding["line"]` first in `evidence.occurrences`.
+  - Support safe Maven `pom.xml` dependency extraction (`<!DOCTYPE`/`<!ENTITY` rejected before XML parsing, `${...}` property resolution, `pkg:maven/...` PURLs) while keeping `pom.xml` scanned as a manifest.
+  - Respect `.gitignore`, `.pqcignore`, `--exclude`, and `--diff` across CBOM and Graph lockfile/AST inputs and keep `backup-upload`/`tls-groups-pq`/low-confidence `pqc-present` in `SKIPPED`.
+- **TLS probing (`check_tls.py`)**:
+  - Add `--strict` flag exiting `3` on `UNTESTABLE_LOCALLY` (OpenSSL < 3.5); default exit codes preserved (`0`/`1`/`2`).
+  - Fall back across all validated public resolved IPs on connection `ERROR` while still rejecting the entire target if any resolved IP is non-public (unless `--allow-private`).
+- **Packaging, skill & docs (`pyproject.toml`, `SKILL.md`, `references/`, `README.md`, `benchmarks/`)**:
+  - Set `Development Status :: 4 - Beta` in `pyproject.toml` pending Stage 4 unseen-repo agent validation.
+  - Tighten `SKILL.md` (one-time `selftest`, preserve all distinct confirmed categories, document `check_tls.py --strict`) and enrich `references/lang/*.md`.
+  - Document the 8-repo unseen deterministic scanner evaluations (`benchmarks/unseen_eval_batch_{a,b}.json`) and archive historical evaluation notes in `benchmarks/README.md`.
 
 ## v1.0.1 (2026-12-29)
 - **PyPI packaging (`pyproject.toml`, `pqc_migration_cli/`, `.github/workflows/publish-pypi.yml`)**:

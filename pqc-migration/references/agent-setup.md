@@ -33,13 +33,12 @@ this to `AGENTS.md`, `GEMINI.md`, `CLAUDE.md` or your Cursor rules file:
     For post-quantum / RSA / "quantum-safe" questions, follow
     tools/pqc-migration/SKILL.md. Run its scripts with `python`.
 
-## First run on any machine
+## First run on any machine (one-time / after upgrade)
 
-    python scripts/selftest.py        # must print "All self-tests passed."
+    python scripts/selftest.py        # optional after first pass; must print "All self-tests passed."
     python scripts/scan_repo.py .
 
-Use `python3` on macOS/Linux and `python` on Windows. Script paths in `SKILL.md` are relative
-to the skill folder, so run them from there or use the absolute path.
+Skip `selftest.py` on repeat audits once this skill version is verified in the current environment. Use `python3` on macOS/Linux and `python` on Windows. Script paths in `SKILL.md` are relative to the skill folder, so run them from there or use the absolute path.
 
 ## Windows notes
 

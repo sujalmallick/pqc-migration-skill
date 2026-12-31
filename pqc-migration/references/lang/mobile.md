@@ -1,15 +1,18 @@
 # Mobile / React Native PQC Reference (RN, Expo, iOS, Android)
 
 - **APIs / files to grep:**
-  - *RN / Expo:* `react-native-quick-crypto`, `react-native-rsa-native`, `react-native-ssl-pinning`, `react-native-keychain`, `expo-crypto`, `expo-secure-store`, `package.json`.
-  - *iOS:* `URLSession`, `Network.framework`, `CryptoKit` (`P256`/`Curve25519`/`MLKEM*`/`MLDSA*`), `SecureEnclave`, `SecKeyCreate*`, `TrustKit`, `Podfile`, `Package.swift`.
+  - *RN / Expo:* `react-native-quick-crypto`, `react-native-rsa-native`, `react-native-ssl-pinning`, `react-native-keychain`, `expo-crypto`, `expo-secure-store`, `expo-updates`, `package.json`.
+  - *iOS:* `URLSession`, `Network.framework`, `CryptoKit` (`P256`/`Curve25519`/`MLKEM*`/`MLDSA*`), `SecureEnclave`, `SecKeyCreate*`, `TrustKit`, `Info.plist` (ATS), `Podfile`, `Package.swift`.
   - *Android:* `OkHttp` (`CertificatePinner`, `ConnectionSpec`), `network_security_config.xml` (`<pin-set>`, `<trust-anchors>`), `Conscrypt`, `jdk.tls.namedGroups`, `build.gradle*`, `libs.versions.toml`.
   - *KMP:* `commonMain`/`androidMain`/`iosMain` `Ktor` engines (`OkHttp`, `Darwin`, `CIO`), `dev.whyoleg.cryptography` (`cryptography-kotlin`), `libs.versions.toml`.
+- **High-signal false-negative traps:**
+  - *Config overrides & TLS 1.3 disable:* Android `ConnectionSpec.COMPATIBLE_TLS` / `TlsVersion.TLS_1_2` only, custom OkHttp `SSLSocketFactory` bypassing defaults, iOS `NSExceptionMinimumTLSVersion` / `tls_protocol_version_t.TLSv12` in ATS exceptions (`Info.plist`), bundled `.xcframework`/`.so` OpenSSL/BoringSSL older than hybrid support.
+  - *Key wrapping / signing / attestation:* `expo-updates` OTA code-signing (RSA-SHA256 — `PLAN LATER`), `DeviceCheck`/`App Attest`, Android `KeyStore` RSA/EC key wrapping (vs AES hardware-backed keys), release/Fastlane signing certs.
 - **Quantum-vulnerable vs safe:**
   - *Do now (Pinning):* Hardcoded intermediate/root pins (`CertificatePinner`, `<pin-set>`, `TrustKit`, `react-native-ssl-pinning`). Windows (Feb 23, 2027) and Chrome/Edge (Mar 15, 2027) plan to reject P-256 CA chains (`last checked: 2026-12-26, source: https://blog.cloudflare.com/`); P-256 intermediate pins can break un-updated apps.
-  - *Do now (HNDL):* TLS 1.2-only `ConnectionSpec`, app-layer RSA/ECDH encryption (`SecKeyCreateEncryptedData`, `react-native-rsa-native`).
-  - *Plan / Flexible:* Device signing (`P256`/`Ed25519`/`SecKeyCreateRandomKey`), JWTs — keep configurable; plan `ML-DSA-65` for long-lived sigs.
-  - *Safe (Ignore):* `AES-256-GCM`, `SHA-256`, `bcrypt`/`argon2`, OS keystore/keychain wrapping symmetric keys.
+  - *Do now (HNDL):* TLS 1.2-only `ConnectionSpec`/ATS overrides, app-layer RSA/ECDH encryption (`SecKeyCreateEncryptedData`, `react-native-rsa-native`).
+  - *Plan / Flexible:* Device/OTA signing (`P256`/`Ed25519`/`SecKeyCreateRandomKey`, `expo-updates`), JWTs — keep configurable; plan `ML-DSA-65` for long-lived sigs.
+  - *Safe (Skip):* `AES-256-GCM`, `SHA-256`, `bcrypt`/`argon2`, OS keystore/keychain wrapping symmetric keys.
 - **Platform TLS & replacements:**
   - *iOS:* `URLSession` / `Network.framework` offer `X25519MLKEM768` by default; `CryptoKit` / `SecureEnclave` add `MLKEM768`/`1024`, `XWingMLKEM768X25519`, `MLDSA65`/`87` (verify min iOS version; `last checked: 2026-12-26, source: https://developer.apple.com/documentation/cryptokit`).
   - *Android:* WebView/Chrome offer `X25519MLKEM768` by default; app sockets (`OkHttp`/system `Conscrypt`) may not. Test `jdk.tls.namedGroups=X25519MLKEM768,...` or bundled `conscrypt-android` behind a feature flag (verify version/`minSdk`; `last checked: 2026-12-26, source: https://github.com/google/conscrypt`).

@@ -1,12 +1,16 @@
 # Other Languages & Infra PQC Reference (C/C++, PHP, Ruby, Helm/K8s/Terraform/NGINX)
 
 - **APIs / directives to grep:**
-  - *C/C++ / PHP / Ruby:* `EVP_PKEY_*`, `SSL_CTX_set1_groups_list`, `openssl_public_encrypt`, `OpenSSL::PKey::RSA`/`EC`, `rbnacl`.
-  - *Infra / Helm / K8s / Terraform / CI:* `ssl_protocols`, `ssl_ecdh_curve`, `ssl_dhparam`, `curvePreferences`, `minVersion`, `ssl_policy`, `minimum_protocol_version`, `origin_ssl_protocols`, `genSelfSignedCert`, `cert-manager`, `cosign`, `gpg`, `ssh-keygen`, `authorized_keys`.
+  - *C/C++ / PHP / Ruby:* `EVP_PKEY_*`, `SSL_CTX_set1_groups_list`, `SSL_CTX_set_max_proto_version`, `SSL_OP_NO_TLSv1_3`, `openssl_public_encrypt`, `firebase/php-jwt`, `OpenSSL::PKey::RSA`/`EC`, `ecdh_curves`, `rbnacl`.
+  - *Infra / Helm / K8s / Terraform / CI:* `ssl_protocols`, `ssl_ecdh_curve`, `ssl_dhparam`, `curvePreferences`, `minVersion`, `maxVersion`, `ssl_policy`, `minimum_protocol_version`, `origin_ssl_protocols`, `genSelfSignedCert`, `genCA`, `cert-manager`, `caBundle`, `sealed-secrets`, `sops`, `cosign`, `witness`, `gpg`, `ssh-keygen`, `authorized_keys`, `KexAlgorithms`.
+- **High-signal false-negative traps:**
+  - *Config overrides & TLS 1.3 disable:* NGINX `ssl_protocols TLSv1.2;` or `ssl_ecdh_curve X25519:prime256v1;`, Envoy/HAProxy/Traefik classical `curvePreferences`/`ecdh_curves` overrides, `openssl.cnf` `Groups =` pins, Terraform CloudFront `origin_ssl_protocols = ["TLSv1.2"]` (origin leg often missed), ALB `ELBSecurityPolicy-TLS13-*` without PQ, PHP `crypto_method` / Ruby `max_version` pinning TLS 1.2.
+  - *CI / release signing & attestation (high-miss!):* **`witness`** (in-toto `witness run`/`verify` cosigning keys in CI or Helm values), **`cosign`** (`COSIGN_PRIVATE_KEY`, Fulcio/Rekor vs static keys), `slsa-github-generator`, `gpg`/`rpm`/`deb`/git commit signing, Helm/GitHub Actions secrets holding signing keys.
+  - *Helm / K8s / `cert-manager` / backups:* `values.yaml` & `templates/*.yaml` embedded `genSelfSignedCert`/`genCA` (internal CA roots), `cert-manager` `Issuer`/`ClusterIssuer` (`privateKey.algorithm: RSA|ECDSA`), webhook/metrics mTLS certs and `caBundle`, `sealed-secrets` (RSA-OAEP key wrapping), `sops` (`age`/`pgp`), `sshd_config` `KexAlgorithms` missing `mlkem768x25519-sha256`, `pg_dump`/`mysqldump` piped to `gpg`/`openssl pkeyutl` (verify symmetric vs asymmetric and idempotent key-gen), old container base images (`node:18`/`20`, `golang:1.22`, `ruby:2`, `php:7`).
 - **Quantum-vulnerable vs safe:**
-  - *Vulnerable (Do now):* TLS 1.2-only policies (`ELBSecurityPolicy-TLS13-1-2-*` without PQ, `TLSv1.2_2021`), classical `curvePreferences` / `ssl_ecdh_curve` overrides, classical SSH KEX.
-  - *Vulnerable (Plan/Flexible):* Helm/CI `gpg` or `cosign` release signing, `genSelfSignedCert` / `cert-manager` X.509 issuers, ACME/Gateway TLS certs, `auth_jwt`.
-  - *Safe (Ignore):* `sha256sum`, `sha1sum` rollout-hash labels (non-security), symmetric `AES-256` DB keys.
+  - *Do now:* TLS 1.2-only policies or classical curve overrides, `sealed-secrets`/`sops`/`gpg` asymmetric wrapping, classical SSH KEX, origin TLS 1.2 pins.
+  - *Plan / Flexible:* Helm/CI `witness`, `cosign`, `gpg` signing/attestation, `genCA`/`cert-manager` internal CA roots and X.509 issuers, ACME/Gateway certs, `auth_jwt`, `firebase/php-jwt`/Ruby `jwt` (`RS*`/`ES*`/`EdDSA`).
+  - *Safe (Skip):* `sha256sum`/`sha1sum` K8s rollout-hash labels, symmetric `AES-256` DB encryption at rest, `HS256` JWTs, disabled Helm blocks (`enabled: false` — note state).
 - **Replacements:**
   - TLS KEX: OpenSSL 3.5+ (`Groups = X25519MLKEM768:X25519`, last checked: 2026-12-08, source: https://github.com/openssl/openssl/releases/tag/openssl-3.5.0), nginx with OpenSSL 3.5+ (verify nginx/OpenSSL build), Envoy/BoringSSL `X25519MLKEM768` (verify Envoy/BoringSSL version), AWS PQ TLS policies (verify current policy name).
   - Signatures (`ML-DSA`, `SLH-DSA`): OpenSSL 3.5+ supports `ML-DSA` and `SLH-DSA` (last checked: 2026-12-08, source: https://github.com/openssl/openssl/releases/tag/openssl-3.5.0); for Helm/K8s/WebPKI/CI, keep issuers/keys swappable until ecosystem support matures (for `cert-manager`, check `MLDSAPrivateKeys` feature gate and webhook TLS flags).

@@ -1,0 +1,1357 @@
+{
+  "batch": "B",
+  "evaluation_type": "deterministic-scanner-only (unseen OSS repos, not in benchmarks/pinned_repos.json)",
+  "baseline_skill_commit": "897c9e6",
+  "branch": "fix/audit-and-unseen-eval",
+  "date_utc": "2026-12-30",
+  "overlap_check": "Zero overlap with pinned_repos.json and Batch A (authlib, urllib3, jsonwebtoken, jjwt).",
+  "scanner_flags_tested": [
+    "--json --json-out <file>",
+    "--sarif",
+    "--cbom",
+    "--graph --graph-format mermaid",
+    "--graph --graph-format json"
+  ],
+  "repos": [
+    {
+      "id": "golang-jwt",
+      "repo": "golang-jwt/jwt",
+      "url": "https://github.com/golang-jwt/jwt.git",
+      "commit": "fbcecfe98dc2c57aade2cf21eea0ff1e757ae201",
+      "ecosystem": "Go",
+      "notes": "Zero runtime deps in go.mod; implements JWT signing/verification with RSA, RSA-PSS, ECDSA, Ed25519, and ML-DSA (Go 1.27 build tag).",
+      "baseline": {
+        "files_scanned": 81,
+        "findings_total": 30,
+        "by_severity": {
+          "MEDIUM": 9,
+          "INFO": 21
+        },
+        "by_confidence": {
+          "high": 9,
+          "low": 20,
+          "medium": 1
+        },
+        "by_rule": {
+          "jwt-sig": 14,
+          "key-files": 6,
+          "rsa-sign": 4,
+          "pqc-present": 4,
+          "rsa-keygen": 2
+        },
+        "timings_seconds": {
+          "json": 0.2843,
+          "sarif": 0.2394,
+          "cbom": 0.2443,
+          "graph_mermaid": 0.2495,
+          "graph_json": 0.3477
+        },
+        "stdout_json_keys_match_json_out": false,
+        "skill_version_in_stdout": null,
+        "sarif": {
+          "driver_rules": 18,
+          "results": 30,
+          "orphan_ruleIds": []
+        },
+        "cbom": {
+          "components": 30,
+          "asset_types": {
+            "algorithm": 24,
+            "related-crypto-material": 6
+          },
+          "migration_status": {
+            "needs-review": 26,
+            "pqc": 4
+          },
+          "keygen_primitives": {
+            "rsa-keygen": "key-agree"
+          },
+          "library_components": 0
+        },
+        "graph": {
+          "nodes": 28,
+          "edges": 30,
+          "buckets": {
+            "DO NOW": 0,
+            "PLAN LATER": 4,
+            "KEEP FLEXIBLE": 5,
+            "SKIPPED": 21
+          },
+          "mermaid_header": "flowchart LR",
+          "mermaid_lines": 59,
+          "mermaid_unbalanced_quotes": 0
+        }
+      },
+      "after_fixes": {
+        "files_scanned": 81,
+        "findings_total": 30,
+        "by_severity": {
+          "MEDIUM": 9,
+          "INFO": 21
+        },
+        "by_confidence": {
+          "high": 9,
+          "low": 20,
+          "medium": 1
+        },
+        "by_rule": {
+          "jwt-sig": 14,
+          "key-files": 6,
+          "rsa-sign": 4,
+          "pqc-present": 4,
+          "rsa-keygen": 2
+        },
+        "timings_seconds": {
+          "json": 0.2718,
+          "sarif": 0.2884,
+          "cbom": 0.2572,
+          "graph_mermaid": 0.2596,
+          "graph_json": 0.2604
+        },
+        "stdout_json_keys_match_json_out": true,
+        "skill_version_in_stdout": "1.0.1",
+        "sarif": {
+          "driver_rules": 19,
+          "results": 30,
+          "orphan_ruleIds": []
+        },
+        "cbom": {
+          "components": 30,
+          "asset_types": {
+            "algorithm": 24,
+            "related-crypto-material": 6
+          },
+          "migration_status": {
+            "needs-review": 29,
+            "pqc": 1
+          },
+          "keygen_primitives": {
+            "rsa-keygen": "unknown"
+          },
+          "library_components": 0
+        },
+        "graph": {
+          "nodes": 28,
+          "edges": 30,
+          "buckets": {
+            "DO NOW": 0,
+            "PLAN LATER": 4,
+            "KEEP FLEXIBLE": 5,
+            "SKIPPED": 21
+          },
+          "mermaid_header": "flowchart LR",
+          "mermaid_lines": 59,
+          "mermaid_unbalanced_quotes": 0
+        }
+      },
+      "high_medium_audit": {
+        "inspected": 9,
+        "true_positives": 9,
+        "false_positives": 0,
+        "precision_pct": 100.0,
+        "details": [
+          {
+            "status": "TP",
+            "rule": "jwt-sig",
+            "location": "cmd/jwt/main.go:307",
+            "reason": "CLI EdDSA flag handling"
+          },
+          {
+            "status": "TP",
+            "rule": "jwt-sig",
+            "location": "ecdsa.go:34",
+            "reason": "ES256 SigningMethodECDSA definition"
+          },
+          {
+            "status": "TP",
+            "rule": "jwt-sig",
+            "location": "ed25519.go:31",
+            "reason": "EdDSA Alg() method"
+          },
+          {
+            "status": "TP",
+            "rule": "jwt-sig",
+            "location": "rsa.go:25",
+            "reason": "RS256 SigningMethodRSA definition"
+          },
+          {
+            "status": "TP",
+            "rule": "jwt-sig",
+            "location": "rsa_pss.go:31",
+            "reason": "PS256 SigningMethodRSAPSS definition"
+          },
+          {
+            "status": "TP",
+            "rule": "rsa-sign",
+            "location": "ecdsa.go:83",
+            "reason": "ecdsa.Verify call (rule name is RSA-branded but matches asymmetric verify)"
+          },
+          {
+            "status": "TP",
+            "rule": "rsa-sign",
+            "location": "ed25519.go:49",
+            "reason": "ed25519.Verify call (rule name is RSA-branded)"
+          },
+          {
+            "status": "TP",
+            "rule": "rsa-sign",
+            "location": "rsa.go:65",
+            "reason": "rsa.VerifyPKCS1v15 call"
+          },
+          {
+            "status": "TP",
+            "rule": "rsa-sign",
+            "location": "rsa_pss.go:103",
+            "reason": "rsa.VerifyPSS call"
+          }
+        ]
+      },
+      "false_negatives": [
+        {
+          "pattern": "x509.Parse*Key",
+          "locations": [
+            "ecdsa_utils.go:27",
+            "ecdsa_utils.go:54",
+            "ed25519_utils.go:53",
+            "rsa_utils.go:90"
+          ],
+          "note": "4 Go x509 key-parsing calls (low-severity utility leads) not flagged."
+        },
+        {
+          "pattern": "RS384/RS512/ES384/ES512/PS384/PS512",
+          "locations": [
+            "ecdsa.go:40",
+            "ecdsa.go:46",
+            "rsa.go:31",
+            "rsa.go:37"
+          ],
+          "note": "Co-located in files already hit once per rule (expected 1-hit-per-rule-per-file cap)."
+        }
+      ],
+      "round2": {
+        "files_scanned": 81,
+        "findings_total": 30,
+        "by_severity": {
+          "MEDIUM": 9,
+          "INFO": 21
+        },
+        "by_confidence": {
+          "high": 9,
+          "low": 20,
+          "medium": 1
+        },
+        "by_rule": {
+          "jwt-sig": 14,
+          "key-files": 6,
+          "rsa-sign": 4,
+          "pqc-present": 4,
+          "rsa-keygen": 2
+        },
+        "timings_seconds": {
+          "json": 0.2842,
+          "sarif": 0.2745,
+          "cbom": 0.3619,
+          "graph_mermaid": 0.2822,
+          "graph_json": 0.3101
+        },
+        "stdout_json_keys_match_json_out": true,
+        "skill_version_in_stdout": "1.0.1",
+        "sarif": {
+          "driver_rules": 19,
+          "results": 30,
+          "orphan_ruleIds": []
+        },
+        "cbom": {
+          "components": 30,
+          "asset_types": {
+            "algorithm": 24,
+            "related-crypto-material": 6
+          },
+          "migration_status": {
+            "needs-review": 29,
+            "pqc": 1
+          },
+          "keygen_primitives": {
+            "rsa-keygen": "unknown"
+          },
+          "library_components": 0
+        },
+        "graph": {
+          "nodes": 28,
+          "edges": 30,
+          "buckets": {
+            "DO NOW": 0,
+            "PLAN LATER": 4,
+            "KEEP FLEXIBLE": 5,
+            "SKIPPED": 21
+          },
+          "mermaid_header": "flowchart LR",
+          "mermaid_lines": 59,
+          "mermaid_unbalanced_quotes": 0
+        }
+      },
+      "round1_vs_round2": {
+        "findings_delta": 0,
+        "high_medium_before": 9,
+        "high_medium_after": 9,
+        "cbom_pqc_baseline": 4,
+        "cbom_pqc_round1": 1,
+        "cbom_pqc_round2": 1,
+        "sarif_orphans_round2": 0
+      },
+      "high_medium_audit_round2": {
+        "inspected": 9,
+        "true_positives": 9,
+        "false_positives": 0,
+        "precision_pct": 100.0,
+        "notes": "Unchanged from Round 1; CBOM pqc remains 1 (mldsa.go:7)."
+      },
+      "remaining_false_negatives": [
+        {
+          "pattern": "x509.Parse*Key",
+          "locations": [
+            "ecdsa_utils.go:27",
+            "ecdsa_utils.go:54",
+            "ed25519_utils.go:53",
+            "rsa_utils.go:90"
+          ],
+          "note": "Low-severity utility key-parsing calls still unflagged."
+        }
+      ]
+    },
+    {
+      "id": "panva-jose",
+      "repo": "panva/jose",
+      "url": "https://github.com/panva/jose.git",
+      "commit": "773b9e455c0c237442dd78884c25fb387635cfd8",
+      "ecosystem": "Node/TypeScript",
+      "notes": "Zero runtime deps (22 devDependencies); WebCrypto/Node JWS/JWE/JWK/JWT library with real ML-DSA-44/65/87 support (RFC 9964).",
+      "baseline": {
+        "files_scanned": 354,
+        "findings_total": 217,
+        "by_severity": {
+          "HIGH": 23,
+          "MEDIUM": 28,
+          "INFO": 166
+        },
+        "by_confidence": {
+          "high": 51,
+          "low": 136,
+          "medium": 30
+        },
+        "by_rule": {
+          "jwt-sig": 85,
+          "pqc-present": 60,
+          "kex-ecdh": 38,
+          "rsa-encrypt": 26,
+          "key-files": 5,
+          "rsa-keygen": 2,
+          "ecc-keygen": 1
+        },
+        "timings_seconds": {
+          "json": 1.5393,
+          "sarif": 1.537,
+          "cbom": 1.5514,
+          "graph_mermaid": 1.6477,
+          "graph_json": 1.5414
+        },
+        "stdout_json_keys_match_json_out": false,
+        "skill_version_in_stdout": null,
+        "sarif": {
+          "driver_rules": 18,
+          "results": 217,
+          "orphan_ruleIds": []
+        },
+        "cbom": {
+          "components": 217,
+          "asset_types": {
+            "algorithm": 212,
+            "related-crypto-material": 5
+          },
+          "migration_status": {
+            "needs-review": 157,
+            "pqc": 60
+          },
+          "keygen_primitives": {
+            "ecc-keygen": "signature",
+            "rsa-keygen": "key-agree"
+          },
+          "library_components": 0
+        },
+        "graph": {
+          "nodes": 140,
+          "edges": 217,
+          "buckets": {
+            "DO NOW": 23,
+            "PLAN LATER": 0,
+            "KEEP FLEXIBLE": 28,
+            "SKIPPED": 166
+          },
+          "mermaid_header": "flowchart LR",
+          "mermaid_lines": 358,
+          "mermaid_unbalanced_quotes": 0
+        }
+      },
+      "after_fixes": {
+        "files_scanned": 354,
+        "findings_total": 217,
+        "by_severity": {
+          "HIGH": 23,
+          "MEDIUM": 28,
+          "INFO": 166
+        },
+        "by_confidence": {
+          "high": 51,
+          "low": 150,
+          "medium": 16
+        },
+        "by_rule": {
+          "jwt-sig": 85,
+          "pqc-present": 60,
+          "kex-ecdh": 38,
+          "rsa-encrypt": 26,
+          "key-files": 5,
+          "rsa-keygen": 2,
+          "ecc-keygen": 1
+        },
+        "timings_seconds": {
+          "json": 1.6821,
+          "sarif": 1.6638,
+          "cbom": 1.7509,
+          "graph_mermaid": 1.6917,
+          "graph_json": 1.8244
+        },
+        "stdout_json_keys_match_json_out": true,
+        "skill_version_in_stdout": "1.0.1",
+        "sarif": {
+          "driver_rules": 19,
+          "results": 217,
+          "orphan_ruleIds": []
+        },
+        "cbom": {
+          "components": 217,
+          "asset_types": {
+            "algorithm": 212,
+            "related-crypto-material": 5
+          },
+          "migration_status": {
+            "needs-review": 204,
+            "pqc": 13
+          },
+          "keygen_primitives": {
+            "ecc-keygen": "unknown",
+            "rsa-keygen": "unknown"
+          },
+          "library_components": 0
+        },
+        "graph": {
+          "nodes": 140,
+          "edges": 217,
+          "buckets": {
+            "DO NOW": 23,
+            "PLAN LATER": 0,
+            "KEEP FLEXIBLE": 28,
+            "SKIPPED": 166
+          },
+          "mermaid_header": "flowchart LR",
+          "mermaid_lines": 358,
+          "mermaid_unbalanced_quotes": 0
+        }
+      },
+      "high_medium_audit": {
+        "inspected": 51,
+        "src_inspected": 15,
+        "src_true_positives": 14,
+        "src_minor_barrel_export": 1,
+        "non_src_misclassified_as_src": 36,
+        "non_src_breakdown": {
+          "tap/ (QUnit tests)": 27,
+          "test-d/ (TS type tests)": 4,
+          "cookbook/ (RFC examples)": 3,
+          "tools/bundle-report.js": 2
+        },
+        "sample_false_positives_and_misclassifications": [
+          {
+            "status": "FP (regex + path)",
+            "rule": "jwt-sig",
+            "location": "tap/aes.ts:9",
+            "reason": "Pure AES test file flagged MEDIUM/high because Pick<typeof jose, ...> type annotation names exportJWK/importJWK; same pattern hits tap/aeskw.ts:9, tap/hmac.ts:8, tap/pbes2.ts:9."
+          },
+          {
+            "status": "Path misclassification",
+            "rule": "kex-ecdh/rsa-encrypt/jwt-sig",
+            "location": "tap/*.ts",
+            "reason": "27 HIGH/MEDIUM findings in tap/ QUnit test directory were not downweighted to path_type='tests'."
+          },
+          {
+            "status": "Path misclassification",
+            "rule": "kex-ecdh/rsa-encrypt/jwt-sig",
+            "location": "test-d/*.ts",
+            "reason": "4 HIGH/MEDIUM findings in test-d/ TypeScript type tests were not downweighted to path_type='tests'."
+          },
+          {
+            "status": "Path misclassification",
+            "rule": "kex-ecdh/rsa-encrypt/jwt-sig",
+            "location": "cookbook/*.mjs",
+            "reason": "3 HIGH/MEDIUM findings in cookbook/ RFC example scripts were not downweighted to path_type='docs'."
+          },
+          {
+            "status": "Low-signal TP",
+            "rule": "jwt-sig",
+            "location": "src/index.ts:17",
+            "reason": "Pure barrel re-export `export { jwtVerify } from './jwt/verify.js'`."
+          },
+          {
+            "status": "Minor FP (INFO/medium)",
+            "rule": "key-files",
+            "location": "src/key/import.ts:230",
+            "reason": "Header-prefix check `x509.indexOf('-----BEGIN CERTIFICATE-----') !== 0` flagged as key-files (redacted [content hidden])."
+          },
+          {
+            "status": "CBOM bug (post-fix)",
+            "rule": "pqc-present",
+            "location": "src/lib/jws_algorithms.ts:64 vs 66",
+            "reason": "Scanner upgraded finding['line'] from JSDoc comment line 64 to code line 66, but CBOM occurrence still emitted line 64 (lines[0])."
+          },
+          {
+            "status": "CBOM over-marking (post-fix)",
+            "rule": "pqc-present",
+            "location": "package.json:35",
+            "reason": "Keyword string '\"ml-dsa\"' in package.json remains confidence='medium' and CBOM migration_status='pqc' (plus 6 tap/, 1 test-d/, 1 cookbook/, 1 tools/ entries)."
+          }
+        ]
+      },
+      "false_negatives": [
+        {
+          "pattern": "ECDH-ES+A128KW/A192KW/A256KW",
+          "locations": [
+            "src/key/generate_key_pair.ts:38-40"
+          ],
+          "note": "Co-located in files already hit by kex-ecdh (ECDH-ES), expected 1-hit-per-rule-per-file cap."
+        },
+        {
+          "pattern": "Ed25519",
+          "locations": [
+            "src/lib/jws_algorithms.ts:53,56,92"
+          ],
+          "note": "Co-located with jwt-sig RS256 hit in same file."
+        }
+      ],
+      "round2": {
+        "files_scanned": 354,
+        "findings_total": 216,
+        "by_severity": {
+          "HIGH": 20,
+          "MEDIUM": 24,
+          "INFO": 172
+        },
+        "by_confidence": {
+          "high": 44,
+          "low": 159,
+          "medium": 13
+        },
+        "by_rule": {
+          "jwt-sig": 85,
+          "pqc-present": 59,
+          "kex-ecdh": 38,
+          "rsa-encrypt": 26,
+          "key-files": 5,
+          "rsa-keygen": 2,
+          "ecc-keygen": 1
+        },
+        "timings_seconds": {
+          "json": 1.9354,
+          "sarif": 1.7791,
+          "cbom": 1.8774,
+          "graph_mermaid": 1.9296,
+          "graph_json": 1.8047
+        },
+        "stdout_json_keys_match_json_out": true,
+        "skill_version_in_stdout": "1.0.1",
+        "sarif": {
+          "driver_rules": 19,
+          "results": 216,
+          "orphan_ruleIds": []
+        },
+        "cbom": {
+          "components": 216,
+          "asset_types": {
+            "algorithm": 211,
+            "related-crypto-material": 5
+          },
+          "migration_status": {
+            "needs-review": 206,
+            "pqc": 10
+          },
+          "keygen_primitives": {
+            "ecc-keygen": "unknown",
+            "rsa-keygen": "unknown"
+          },
+          "library_components": 0
+        },
+        "graph": {
+          "nodes": 139,
+          "edges": 216,
+          "buckets": {
+            "DO NOW": 20,
+            "PLAN LATER": 0,
+            "KEEP FLEXIBLE": 24,
+            "SKIPPED": 172
+          },
+          "mermaid_header": "flowchart LR",
+          "mermaid_lines": 356,
+          "mermaid_unbalanced_quotes": 0
+        }
+      },
+      "round1_vs_round2": {
+        "findings_delta": -1,
+        "high_medium_before": 51,
+        "high_medium_after": 44,
+        "cbom_pqc_baseline": 60,
+        "cbom_pqc_round1": 13,
+        "cbom_pqc_round2": 10,
+        "sarif_orphans_round2": 0
+      },
+      "high_medium_audit_round2": {
+        "inspected": 44,
+        "src_inspected": 15,
+        "src_true_positives": 14,
+        "src_minor_barrel_export": 1,
+        "non_src_misclassified_as_src": 29,
+        "non_src_breakdown": {
+          "tap/ (QUnit tests)": 27,
+          "tools/bundle-report.js": 2
+        },
+        "round2_improvements_verified": [
+          "package.json:35 keyword '\"ml-dsa\"' eliminated (pqc-present 60 -> 59, CBOM pqc 13 -> 10).",
+          "test-d/ (4 H/M) and cookbook/ (3 H/M) reclassified as tests/docs (H/M 51 -> 44).",
+          "src/lib/jws_algorithms.ts CBOM occurrences[0] now emits upgraded code line 66 before JSDoc comment line 64 ([66, 64, 65, 67, 93, 94, 95])."
+        ],
+        "remaining_notes": [
+          "tap/ (QUnit tests; repo-specific directory, intentionally not hardcoded) accounts for 27 H/M (10 H / 17 M, incl. 4 jwt-sig FPs on Pick<typeof jose, ...> in tap/aes.ts, tap/aeskw.ts, tap/hmac.ts, tap/pbes2.ts) and 6 CBOM pqc entries.",
+          "tools/bundle-report.js accounts for 2 H/M and 1 CBOM pqc entry.",
+          "src/index.ts:17 barrel re-export remains MEDIUM/high; src/key/import.ts:230 PEM-prefix check remains INFO/medium key-files."
+        ]
+      },
+      "remaining_false_negatives": [
+        {
+          "pattern": "ECDH-ES+A128KW/A192KW/A256KW & Ed25519",
+          "locations": [
+            "src/key/generate_key_pair.ts:38-40",
+            "src/lib/jws_algorithms.ts:53,56,92"
+          ],
+          "note": "Co-located in files already hit by same rule (expected 1-hit-per-rule-per-file cap)."
+        }
+      ]
+    },
+    {
+      "id": "php-jwt",
+      "repo": "firebase/php-jwt",
+      "url": "https://github.com/firebase/php-jwt.git",
+      "commit": "3fa0862d301f0a84395ae359332315206ae64bf3",
+      "ecosystem": "PHP",
+      "notes": "Small widely-used PHP JWT library implementing RS256/384/512, PS256, ES256/256K/384, and EdDSA.",
+      "baseline": {
+        "files_scanned": 46,
+        "findings_total": 29,
+        "by_severity": {
+          "HIGH": 1,
+          "MEDIUM": 2,
+          "INFO": 26
+        },
+        "by_confidence": {
+          "high": 3,
+          "medium": 1,
+          "low": 25
+        },
+        "by_rule": {
+          "jwt-sig": 14,
+          "key-files": 9,
+          "kex-ecdh": 2,
+          "rsa-keygen": 2,
+          "crypto-libs": 1,
+          "rsa-encrypt": 1
+        },
+        "timings_seconds": {
+          "json": 0.2779,
+          "sarif": 0.2492,
+          "cbom": 0.2567,
+          "graph_mermaid": 0.2786,
+          "graph_json": 0.2683
+        },
+        "stdout_json_keys_match_json_out": false,
+        "skill_version_in_stdout": null,
+        "sarif": {
+          "driver_rules": 18,
+          "results": 29,
+          "orphan_ruleIds": []
+        },
+        "cbom": {
+          "components": 29,
+          "asset_types": {
+            "algorithm": 19,
+            "related-crypto-material": 10
+          },
+          "migration_status": {
+            "needs-review": 29
+          },
+          "keygen_primitives": {
+            "rsa-keygen": "key-agree"
+          },
+          "library_components": 0
+        },
+        "graph": {
+          "nodes": 28,
+          "edges": 29,
+          "buckets": {
+            "DO NOW": 1,
+            "PLAN LATER": 0,
+            "KEEP FLEXIBLE": 2,
+            "SKIPPED": 26
+          },
+          "mermaid_header": "flowchart LR",
+          "mermaid_lines": 58,
+          "mermaid_unbalanced_quotes": 0
+        }
+      },
+      "after_fixes": {
+        "files_scanned": 46,
+        "findings_total": 29,
+        "by_severity": {
+          "HIGH": 1,
+          "MEDIUM": 2,
+          "INFO": 26
+        },
+        "by_confidence": {
+          "high": 3,
+          "medium": 1,
+          "low": 25
+        },
+        "by_rule": {
+          "jwt-sig": 14,
+          "key-files": 9,
+          "kex-ecdh": 2,
+          "rsa-keygen": 2,
+          "crypto-libs": 1,
+          "rsa-encrypt": 1
+        },
+        "timings_seconds": {
+          "json": 0.3397,
+          "sarif": 0.3705,
+          "cbom": 0.2911,
+          "graph_mermaid": 0.2731,
+          "graph_json": 0.2757
+        },
+        "stdout_json_keys_match_json_out": true,
+        "skill_version_in_stdout": "1.0.1",
+        "sarif": {
+          "driver_rules": 19,
+          "results": 29,
+          "orphan_ruleIds": []
+        },
+        "cbom": {
+          "components": 29,
+          "asset_types": {
+            "algorithm": 19,
+            "related-crypto-material": 10
+          },
+          "migration_status": {
+            "needs-review": 29
+          },
+          "keygen_primitives": {
+            "rsa-keygen": "unknown"
+          },
+          "library_components": 0
+        },
+        "graph": {
+          "nodes": 28,
+          "edges": 29,
+          "buckets": {
+            "DO NOW": 1,
+            "PLAN LATER": 0,
+            "KEEP FLEXIBLE": 2,
+            "SKIPPED": 26
+          },
+          "mermaid_header": "flowchart LR",
+          "mermaid_lines": 58,
+          "mermaid_unbalanced_quotes": 0
+        }
+      },
+      "high_medium_audit": {
+        "inspected": 3,
+        "true_positives": 1,
+        "false_positives": 2,
+        "precision_pct": 33.3,
+        "details": [
+          {
+            "status": "FP",
+            "rule": "kex-ecdh",
+            "location": "src/JWK.php:39",
+            "reason": "'X25519' is inside `private const KNOWN_UNSUPPORTED_EC_CURVES` deny-list, not active ECDH/X25519 usage."
+          },
+          {
+            "status": "FP",
+            "rule": "jwt-sig",
+            "location": "composer.json:26",
+            "reason": "Suggest-section prose description mentioning EdDSA (Ed25519) flagged MEDIUM/high as code usage."
+          },
+          {
+            "status": "TP",
+            "rule": "jwt-sig",
+            "location": "src/JWT.php:58",
+            "reason": "'ES384' => ['openssl', 'SHA384'] in $supported_algs table."
+          }
+        ]
+      },
+      "false_negatives": [
+        {
+          "pattern": "openssl_sign / openssl_verify / openssl_pkey_get_*",
+          "locations": [
+            "src/JWT.php:302",
+            "src/JWT.php:310",
+            "src/JWT.php:361",
+            "src/JWT.php:369",
+            "src/JWK.php:141"
+          ],
+          "note": "Real PHP OpenSSL signing/verification/key-load calls missed by rsa-sign / crypto rules (src/JWT.php only hit jwt-sig on line 58)."
+        },
+        {
+          "pattern": "sodium_crypto_sign_detached / verify_detached",
+          "locations": [
+            "src/JWT.php:322",
+            "src/JWT.php:386"
+          ],
+          "note": "Real PHP libsodium EdDSA signing/verification calls missed by rsa-sign."
+        },
+        {
+          "pattern": "secp256k1 / P-256 / P-384 / Ed25519 supported curves",
+          "locations": [
+            "src/JWK.php:28-30",
+            "src/JWK.php:37"
+          ],
+          "note": "Supported EC_CURVES / OIDs not flagged (only unsupported X25519 triggered kex-ecdh)."
+        }
+      ],
+      "round2": {
+        "files_scanned": 46,
+        "findings_total": 27,
+        "by_severity": {
+          "MEDIUM": 2,
+          "INFO": 25
+        },
+        "by_confidence": {
+          "high": 2,
+          "low": 25
+        },
+        "by_rule": {
+          "jwt-sig": 13,
+          "key-files": 9,
+          "rsa-keygen": 2,
+          "rsa-sign": 1,
+          "kex-ecdh": 1,
+          "rsa-encrypt": 1
+        },
+        "timings_seconds": {
+          "json": 0.3492,
+          "sarif": 0.2935,
+          "cbom": 0.3343,
+          "graph_mermaid": 0.3137,
+          "graph_json": 0.3385
+        },
+        "stdout_json_keys_match_json_out": true,
+        "skill_version_in_stdout": "1.0.1",
+        "sarif": {
+          "driver_rules": 19,
+          "results": 27,
+          "orphan_ruleIds": []
+        },
+        "cbom": {
+          "components": 27,
+          "asset_types": {
+            "algorithm": 18,
+            "related-crypto-material": 9
+          },
+          "migration_status": {
+            "needs-review": 27
+          },
+          "keygen_primitives": {
+            "rsa-keygen": "unknown"
+          },
+          "library_components": 0
+        },
+        "graph": {
+          "nodes": 27,
+          "edges": 27,
+          "buckets": {
+            "DO NOW": 0,
+            "PLAN LATER": 1,
+            "KEEP FLEXIBLE": 1,
+            "SKIPPED": 25
+          },
+          "mermaid_header": "flowchart LR",
+          "mermaid_lines": 55,
+          "mermaid_unbalanced_quotes": 0
+        }
+      },
+      "round1_vs_round2": {
+        "findings_delta": -2,
+        "high_medium_before": 3,
+        "high_medium_after": 2,
+        "cbom_pqc_baseline": 0,
+        "cbom_pqc_round1": 0,
+        "cbom_pqc_round2": 0,
+        "sarif_orphans_round2": 0
+      },
+      "high_medium_audit_round2": {
+        "inspected": 2,
+        "true_positives": 2,
+        "false_positives": 0,
+        "precision_pct": 100.0,
+        "details": [
+          {
+            "status": "TP",
+            "rule": "jwt-sig",
+            "location": "src/JWT.php:58",
+            "reason": "'ES384' => ['openssl', 'SHA384'] in $supported_algs table (26 lines total)."
+          },
+          {
+            "status": "TP",
+            "rule": "rsa-sign",
+            "location": "src/JWT.php:310",
+            "reason": "NEW recall win! Catches all 4 PHP sign/verify calls: openssl_sign (310), sodium_crypto_sign_detached (322), openssl_verify (369), sodium_crypto_sign_verify_detached (386)."
+          }
+        ],
+        "round2_improvements_verified": [
+          "src/JWK.php:39 KNOWN_UNSUPPORTED_EC_CURVES deny-list 'X25519' FP eliminated (HIGH 1 -> 0).",
+          "composer.json:26 suggest-prose jwt-sig FP and composer.json:2 self-name crypto-libs finding eliminated (total 29 -> 27).",
+          "H/M precision improved from 1/3 (33.3%) to 2/2 (100.0%)."
+        ]
+      },
+      "remaining_false_negatives": [
+        {
+          "pattern": "secp256k1 / P-256 / P-384 / Ed25519 supported curves",
+          "locations": [
+            "src/JWK.php:28-30",
+            "src/JWK.php:37"
+          ],
+          "note": "Supported curve/OID tables still not flagged."
+        }
+      ]
+    },
+    {
+      "id": "nginx-proxy",
+      "repo": "nginx-proxy/nginx-proxy",
+      "url": "https://github.com/nginx-proxy/nginx-proxy.git",
+      "commit": "2056946590bb23bf737bd914810ee54b6f8f3207",
+      "ecosystem": "Infra (Nginx/Docker/Shell/Python)",
+      "notes": "Reverse-proxy container image using Go-template nginx.tmpl, docker-entrypoint.sh RFC7919 FFDHE setup, and Python pytest suite.",
+      "baseline": {
+        "files_scanned": 346,
+        "findings_total": 64,
+        "by_severity": {
+          "HIGH": 2,
+          "LOW": 1,
+          "INFO": 61
+        },
+        "by_confidence": {
+          "high": 2,
+          "medium": 1,
+          "low": 61
+        },
+        "by_rule": {
+          "key-files": 57,
+          "tls-protocols": 2,
+          "tls-policy": 2,
+          "tls-groups": 1,
+          "kex-ecdh": 1,
+          "rsa-keygen": 1
+        },
+        "timings_seconds": {
+          "json": 0.6446,
+          "sarif": 0.6789,
+          "cbom": 0.7214,
+          "graph_mermaid": 0.6634,
+          "graph_json": 0.7153
+        },
+        "stdout_json_keys_match_json_out": false,
+        "skill_version_in_stdout": null,
+        "sarif": {
+          "driver_rules": 18,
+          "results": 64,
+          "orphan_ruleIds": []
+        },
+        "cbom": {
+          "components": 64,
+          "asset_types": {
+            "protocol": 5,
+            "algorithm": 2,
+            "related-crypto-material": 57
+          },
+          "migration_status": {
+            "needs-review": 64
+          },
+          "keygen_primitives": {
+            "rsa-keygen": "key-agree"
+          },
+          "library_components": 0
+        },
+        "graph": {
+          "nodes": 67,
+          "edges": 64,
+          "buckets": {
+            "DO NOW": 2,
+            "PLAN LATER": 1,
+            "KEEP FLEXIBLE": 0,
+            "SKIPPED": 61
+          },
+          "mermaid_header": "flowchart LR",
+          "mermaid_lines": 132,
+          "mermaid_unbalanced_quotes": 0
+        }
+      },
+      "after_fixes": {
+        "files_scanned": 346,
+        "findings_total": 64,
+        "by_severity": {
+          "HIGH": 2,
+          "LOW": 1,
+          "INFO": 61
+        },
+        "by_confidence": {
+          "high": 2,
+          "medium": 1,
+          "low": 61
+        },
+        "by_rule": {
+          "key-files": 57,
+          "tls-protocols": 2,
+          "tls-policy": 2,
+          "tls-groups": 1,
+          "kex-ecdh": 1,
+          "rsa-keygen": 1
+        },
+        "timings_seconds": {
+          "json": 0.793,
+          "sarif": 0.7113,
+          "cbom": 0.7848,
+          "graph_mermaid": 0.7501,
+          "graph_json": 0.7085
+        },
+        "stdout_json_keys_match_json_out": true,
+        "skill_version_in_stdout": "1.0.1",
+        "sarif": {
+          "driver_rules": 19,
+          "results": 64,
+          "orphan_ruleIds": []
+        },
+        "cbom": {
+          "components": 64,
+          "asset_types": {
+            "protocol": 5,
+            "algorithm": 2,
+            "related-crypto-material": 57
+          },
+          "migration_status": {
+            "needs-review": 64
+          },
+          "keygen_primitives": {
+            "rsa-keygen": "unknown"
+          },
+          "library_components": 0
+        },
+        "graph": {
+          "nodes": 67,
+          "edges": 64,
+          "buckets": {
+            "DO NOW": 2,
+            "PLAN LATER": 1,
+            "KEEP FLEXIBLE": 0,
+            "SKIPPED": 61
+          },
+          "mermaid_header": "flowchart LR",
+          "mermaid_lines": 132,
+          "mermaid_unbalanced_quotes": 0
+        }
+      },
+      "high_medium_audit": {
+        "inspected": 2,
+        "true_positives": 2,
+        "false_positives": 0,
+        "precision_pct": 100.0,
+        "details": [
+          {
+            "status": "TP",
+            "rule": "tls-groups",
+            "location": "nginx.tmpl:536",
+            "reason": "`ssl_dhparam /etc/nginx/dhparam/dhparam.pem;` classical DH group configuration (note: per-vhost ssl_dhparam also on line 1084)."
+          },
+          {
+            "status": "TP",
+            "rule": "tls-protocols",
+            "location": "nginx.tmpl:242",
+            "reason": "`ssl_protocols TLSv1.2;` under policy branch `AWS-FS-1-2-Res-2020-10` (blocks TLS 1.3 / hybrid ML-KEM)."
+          }
+        ]
+      },
+      "false_negatives": [
+        {
+          "pattern": "RFC 7919 FFDHE / DHPARAM setup",
+          "locations": [
+            "app/docker-entrypoint.sh:83",
+            "app/docker-entrypoint.sh:104",
+            "app/docker-entrypoint.sh:107"
+          ],
+          "note": "Zero findings in app/docker-entrypoint.sh despite configuring classical ffdhe2048/3072/4096 DH parameter files."
+        },
+        {
+          "pattern": "nginx.tmpl legacy TLS 1.0/1.1/1.2 policy branches",
+          "locations": [
+            "nginx.tmpl:205",
+            "nginx.tmpl:238",
+            "nginx.tmpl:246",
+            "nginx.tmpl:250",
+            "nginx.tmpl:254",
+            "nginx.tmpl:258"
+          ],
+          "note": "Co-located in nginx.tmpl (1-hit-per-rule-per-file cap); line 242 (TLSv1.2-only) picked over TLSv1/TLSv1.1 branches."
+        },
+        {
+          "pattern": "ssl_ciphers ECDHE-ECDSA/RSA suites",
+          "locations": [
+            "nginx.tmpl:197-259"
+          ],
+          "note": "26 ssl_ciphers lines in nginx.tmpl produced no tls-ciphers or kex-ecdh finding."
+        }
+      ],
+      "round2": {
+        "files_scanned": 346,
+        "findings_total": 65,
+        "by_severity": {
+          "HIGH": 2,
+          "LOW": 1,
+          "INFO": 62
+        },
+        "by_confidence": {
+          "high": 2,
+          "medium": 1,
+          "low": 62
+        },
+        "by_rule": {
+          "key-files": 57,
+          "tls-protocols": 2,
+          "tls-policy": 2,
+          "kex-ecdh": 2,
+          "tls-groups": 1,
+          "rsa-keygen": 1
+        },
+        "timings_seconds": {
+          "json": 0.7705,
+          "sarif": 0.7586,
+          "cbom": 0.8266,
+          "graph_mermaid": 0.7861,
+          "graph_json": 0.8311
+        },
+        "stdout_json_keys_match_json_out": true,
+        "skill_version_in_stdout": "1.0.1",
+        "sarif": {
+          "driver_rules": 19,
+          "results": 65,
+          "orphan_ruleIds": []
+        },
+        "cbom": {
+          "components": 65,
+          "asset_types": {
+            "protocol": 5,
+            "algorithm": 3,
+            "related-crypto-material": 57
+          },
+          "migration_status": {
+            "needs-review": 65
+          },
+          "keygen_primitives": {
+            "rsa-keygen": "unknown"
+          },
+          "library_components": 0
+        },
+        "graph": {
+          "nodes": 68,
+          "edges": 65,
+          "buckets": {
+            "DO NOW": 2,
+            "PLAN LATER": 1,
+            "KEEP FLEXIBLE": 0,
+            "SKIPPED": 62
+          },
+          "mermaid_header": "flowchart LR",
+          "mermaid_lines": 134,
+          "mermaid_unbalanced_quotes": 0
+        }
+      },
+      "round1_vs_round2": {
+        "findings_delta": 1,
+        "high_medium_before": 2,
+        "high_medium_after": 2,
+        "cbom_pqc_baseline": 0,
+        "cbom_pqc_round1": 0,
+        "cbom_pqc_round2": 0,
+        "sarif_orphans_round2": 0
+      },
+      "high_medium_audit_round2": {
+        "inspected": 2,
+        "true_positives": 2,
+        "false_positives": 0,
+        "precision_pct": 100.0,
+        "round2_improvements_verified": [
+          "Static ffdhe3072.pem reference in test/test_ssl/test_dhparam.base.yml:61 now caught as INFO/low kex-ecdh (total 64 -> 65)."
+        ]
+      },
+      "remaining_false_negatives": [
+        {
+          "pattern": "Dynamic shell RFC 7919 FFDHE path",
+          "locations": [
+            "app/docker-entrypoint.sh:83",
+            "app/docker-entrypoint.sh:104"
+          ],
+          "note": "Uses dynamic variable `ffdhe${FFDHE_GROUP}.pem` (no literal bit-width suffix for static regex)."
+        },
+        {
+          "pattern": "ssl_ciphers ECDHE-ECDSA/RSA suites",
+          "locations": [
+            "nginx.tmpl:197-259"
+          ],
+          "note": "26 ssl_ciphers lines in nginx.tmpl still produce no tls-ciphers or kex-ecdh finding."
+        }
+      ]
+    }
+  ],
+  "synthetic_audit_checks": {
+    "sarif_orphan_ruleIds": [],
+    "sarif_has_tls_groups_pq_def": true,
+    "sarif_used_ruleIds": [
+      "backup-upload",
+      "pqc-present",
+      "tls-groups-pq"
+    ],
+    "cbom_ignored_lockfile_present": false,
+    "graph_ignored_lockfile_present": false,
+    "cbom_backup_upload_algo_present": false,
+    "cbom_metadata_operational_excluded": "1",
+    "comment_pqc_finding": [
+      {
+        "rule": "pqc-present",
+        "category": "pqc-present",
+        "severity": "INFO",
+        "confidence": "low",
+        "path_type": "src",
+        "file": "app.py",
+        "line": 1,
+        "lines": [
+          1
+        ],
+        "count": 1,
+        "snippet": "# TODO: migrate to ML-KEM later",
+        "note": "Post-quantum crypto already referenced here."
+      },
+      {
+        "rule": "pqc-present",
+        "category": "pqc-present",
+        "severity": "INFO",
+        "confidence": "medium",
+        "path_type": "infra",
+        "file": "nginx.conf",
+        "line": 1,
+        "lines": [
+          1
+        ],
+        "count": 1,
+        "snippet": "ssl_ecdh_curve X25519MLKEM768:X25519;",
+        "note": "Post-quantum crypto already referenced here."
+      }
+    ],
+    "cbom_comment_pqc_status": [
+      "needs-review",
+      "pqc"
+    ]
+  },
+  "check_tls_strict_local_test": {
+    "openssl_in_vm": "OpenSSL 3.0.13",
+    "help_has_strict": true,
+    "closed_loopback_allow_private_strict_rc": 1,
+    "loopback_without_allow_private_rc": 2,
+    "loopback_blocked_stderr": "error: target '127.0.0.1' is a private/loopback/link-local address; pass --allow-private to probe it",
+    "ssrf_mixed_ip_rejected": true,
+    "untestable_default_rc": 0,
+    "untestable_strict_rc": 3,
+    "untestable_strict_json_verdict": "UNTESTABLE_LOCALLY",
+    "untestable_strict_stderr": "error: --strict enabled and TLS PQ check was UNTESTABLE_LOCALLY (OpenSSL < 3.5)",
+    "classical_only_strict_rc": 1
+  },
+  "summary_highlights": {
+    "total_repos": 4,
+    "total_files_scanned": 827,
+    "total_findings_after": 340,
+    "sarif_orphan_ruleIds_total": 0,
+    "cbom_pqc_status_before_vs_after": {
+      "golang-jwt/jwt": {
+        "before": 4,
+        "after": 1
+      },
+      "panva/jose": {
+        "before": 60,
+        "after": 13
+      },
+      "firebase/php-jwt": {
+        "before": 0,
+        "after": 0
+      },
+      "nginx-proxy/nginx-proxy": {
+        "before": 0,
+        "after": 0
+      }
+    },
+    "new_real_world_gaps_found": [
+      "panva/jose: tap/, test-d/, and cookbook/ directories are not classified as tests/docs, causing 34 HIGH/MEDIUM findings (including 4 JWT-sig FPs on Pick<typeof jose, ...> in symmetric test files tap/aes.ts, tap/aeskw.ts, tap/hmac.ts, tap/pbes2.ts).",
+      "panva/jose: finding['line'] upgraded from JSDoc comment line 64 to code line 66 in src/lib/jws_algorithms.ts, but CBOM occurrence still emitted line 64 (lines[0]).",
+      "panva/jose: package.json keyword '\"ml-dsa\"' still emits confidence='medium' and CBOM migration_status='pqc'.",
+      "firebase/php-jwt: composer.json suggest description (line 26) and KNOWN_UNSUPPORTED_EC_CURVES deny-list ('X25519' line 39) emitted as MEDIUM/HIGH FPs; real PHP openssl_sign/openssl_verify and sodium_crypto_sign_detached calls in src/JWT.php missed by rsa-sign.",
+      "nginx-proxy/nginx-proxy: app/docker-entrypoint.sh RFC 7919 FFDHE/DHPARAM setup missed entirely; ssl_ciphers ECDHE suites in nginx.tmpl have no finding."
+    ],
+    "round2_totals": {
+      "total_repos": 4,
+      "total_files_scanned": 827,
+      "total_findings_round1": 340,
+      "total_findings_round2": 338,
+      "high_medium_round1": 65,
+      "high_medium_round2": 57,
+      "sarif_orphan_ruleIds_round2": 0,
+      "cbom_pqc_progression": {
+        "golang-jwt/jwt": {
+          "baseline": 4,
+          "round1": 1,
+          "round2": 1
+        },
+        "panva/jose": {
+          "baseline": 60,
+          "round1": 13,
+          "round2": 10
+        },
+        "firebase/php-jwt": {
+          "baseline": 0,
+          "round1": 0,
+          "round2": 0
+        },
+        "nginx-proxy/nginx-proxy": {
+          "baseline": 0,
+          "round1": 0,
+          "round2": 0
+        }
+      },
+      "remaining_open_gaps": [
+        "panva/jose: tap/ (QUnit tests, intentionally not hardcoded) accounts for 27 H/M (incl. 4 jwt-sig FPs on Pick<typeof jose, ...>) and 6 CBOM pqc entries; tools/bundle-report.js has 2 H/M + 1 CBOM pqc.",
+        "firebase/php-jwt: src/JWK.php:28-30,37 supported curve/OID tables not flagged.",
+        "nginx-proxy/nginx-proxy: app/docker-entrypoint.sh:104 uses dynamic ffdhe${FFDHE_GROUP}.pem; nginx.tmpl ssl_ciphers ECDHE suites have no finding.",
+        "golang-jwt/jwt: 4 x509.Parse*Key utility calls remain unflagged."
+      ]
+    }
+  }
+}

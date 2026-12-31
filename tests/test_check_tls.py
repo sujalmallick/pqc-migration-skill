@@ -271,6 +271,204 @@ class TestCheckTLS(unittest.TestCase):
             check_tls.handshake("127.0.0.1", 443)
         self.assertNotIn("-servername", run_mock.call_args[0][0])
 
+    def test_strict_flag_exit_codes(self):
+        import io
+        cases = [
+            ("UNTESTABLE_LOCALLY", None, [], 0),
+            ("UNTESTABLE_LOCALLY", None, ["--strict"], 3),
+            ("PQ_KEY_EXCHANGE_OK", None, ["--strict"], 0),
+            ("CLASSICAL_ONLY", None, ["--strict"], 1),
+            ("NO_TLS13", None, ["--strict"], 1),
+            ("ERROR", None, ["--strict"], 1),
+            ("PQ_KEY_EXCHANGE_OK", "UNTESTABLE_LOCALLY", [], 0),
+            ("PQ_KEY_EXCHANGE_OK", "UNTESTABLE_LOCALLY", ["--strict"], 3),
+            ("UNTESTABLE_LOCALLY", "PQ_KEY_EXCHANGE_OK", ["--strict"], 3),
+            ("UNTESTABLE_LOCALLY", "CLASSICAL_ONLY", ["--strict"], 1),
+            ("CLASSICAL_ONLY", "UNTESTABLE_LOCALLY", ["--strict"], 1),
+        ]
+        for target_v, origin_v, extra_args, expected_rc in cases:
+            responses = [{"host": "edge.example.com", "port": 443, "verdict": target_v, "notes": []}]
+            argv = ["check_tls.py", "edge.example.com", "--json"]
+            if origin_v is not None:
+                responses.append({"host": "origin.example.com", "port": 8443, "verdict": origin_v, "notes": []})
+                argv += ["--origin", "origin.example.com:8443"]
+            argv += extra_args
+            stdout_buf = io.StringIO()
+            stderr_buf = io.StringIO()
+            with mock.patch.object(check_tls, "resolve_target_ips", return_value=(["93.184.216.34"], [])):
+                with mock.patch.object(check_tls, "check", side_effect=responses):
+                    with mock.patch.object(sys, "argv", argv):
+                        with mock.patch.object(sys, "stdout", stdout_buf):
+                            with mock.patch.object(sys, "stderr", stderr_buf):
+                                rc = check_tls.main()
+            self.assertEqual(rc, expected_rc, f"case={(target_v, origin_v, extra_args)}")
+            # Ensure --json stdout remains valid JSON even when --strict exits 3.
+            parsed = json.loads(stdout_buf.getvalue())
+            self.assertEqual(parsed["verdict"], target_v)
+
+    def test_multi_ip_fallback_on_error_only(self):
+        import io
+        import socket
+
+        ip_v6 = "2606:4700:4700::1111"
+        ip_v4 = "93.184.216.34"
+
+        # OpenSSL 3.5+: first IP fails with connection error on both PQ & default, second succeeds with PQ.
+        with mock.patch.object(check_tls.shutil, "which", return_value="openssl"):
+            with mock.patch.object(check_tls, "openssl_version", return_value=((3, 5, 0), "OpenSSL 3.5.0")):
+                with mock.patch.object(
+                    check_tls,
+                    "handshake",
+                    side_effect=[
+                        (1, "connect:errno=101\n"),
+                        (1, "connect:errno=101\n"),
+                        (0, PQ_OUT),
+                    ],
+                ) as hs:
+                    res = check_tls.check("dualstack.example.com", 443, connect_hosts=[ip_v6, ip_v4])
+        self.assertEqual(res["verdict"], "PQ_KEY_EXCHANGE_OK")
+        self.assertEqual(res["connected_ip"], ip_v4)
+        self.assertEqual([c.kwargs["connect_host"] for c in hs.call_args_list], [ip_v6, ip_v6, ip_v4])
+        self.assertTrue(any(ip_v6 in n and ip_v4 in n for n in res["notes"]))
+
+        # OpenSSL < 3.5: first IP times out, second IP succeeds classically -> UNTESTABLE_LOCALLY.
+        with mock.patch.object(check_tls.shutil, "which", return_value="openssl"):
+            with mock.patch.object(check_tls, "openssl_version", return_value=((3, 0, 13), "OpenSSL 3.0.13")):
+                with mock.patch.object(
+                    check_tls,
+                    "handshake",
+                    side_effect=[(124, "timeout"), (0, CLASSICAL_OUT)],
+                ) as hs:
+                    res = check_tls.check("dualstack.example.com", 443, connect_hosts=[ip_v6, ip_v4])
+        self.assertEqual(res["verdict"], "UNTESTABLE_LOCALLY")
+        self.assertEqual(res["connected_ip"], ip_v4)
+        self.assertEqual([c.kwargs["connect_host"] for c in hs.call_args_list], [ip_v6, ip_v4])
+
+        # All IPs fail with ERROR -> returns ERROR after trying every validated IP.
+        with mock.patch.object(check_tls.shutil, "which", return_value="openssl"):
+            with mock.patch.object(check_tls, "openssl_version", return_value=((3, 0, 13), "OpenSSL 3.0.13")):
+                with mock.patch.object(
+                    check_tls,
+                    "handshake",
+                    side_effect=[(124, "timeout"), (1, "connect:errno=111\n")],
+                ) as hs:
+                    res = check_tls.check("dualstack.example.com", 443, connect_hosts=[ip_v6, ip_v4])
+        self.assertEqual(res["verdict"], "ERROR")
+        self.assertEqual(hs.call_count, 2)
+        self.assertTrue(any("Tried 2 resolved IP(s)" in n for n in res["notes"]))
+
+        # NO fallback when first IP returns CLASSICAL_ONLY.
+        with mock.patch.object(check_tls.shutil, "which", return_value="openssl"):
+            with mock.patch.object(check_tls, "openssl_version", return_value=((3, 5, 0), "OpenSSL 3.5.0")):
+                with mock.patch.object(
+                    check_tls,
+                    "handshake",
+                    side_effect=[(1, "rejected"), (0, CLASSICAL_OUT), (0, PQ_OUT)],
+                ) as hs:
+                    res = check_tls.check("dualstack.example.com", 443, connect_hosts=[ip_v6, ip_v4])
+        self.assertEqual(res["verdict"], "CLASSICAL_ONLY")
+        self.assertEqual(res["connected_ip"], ip_v6)
+        self.assertEqual([c.kwargs["connect_host"] for c in hs.call_args_list], [ip_v6, ip_v6])
+
+        # NO fallback when first IP returns NO_TLS13 (OpenSSL 3.5+ and < 3.5).
+        with mock.patch.object(check_tls.shutil, "which", return_value="openssl"):
+            with mock.patch.object(check_tls, "openssl_version", return_value=((3, 5, 0), "OpenSSL 3.5.0")):
+                with mock.patch.object(
+                    check_tls,
+                    "handshake",
+                    side_effect=[(1, "rejected"), (1, VERSION_REJECT), (0, PQ_OUT)],
+                ) as hs:
+                    res = check_tls.check("dualstack.example.com", 443, connect_hosts=[ip_v6, ip_v4])
+        self.assertEqual(res["verdict"], "NO_TLS13")
+        self.assertEqual(res["connected_ip"], ip_v6)
+        self.assertEqual([c.kwargs["connect_host"] for c in hs.call_args_list], [ip_v6, ip_v6])
+
+        with mock.patch.object(check_tls.shutil, "which", return_value="openssl"):
+            with mock.patch.object(check_tls, "openssl_version", return_value=((3, 0, 13), "OpenSSL 3.0.13")):
+                with mock.patch.object(
+                    check_tls,
+                    "handshake",
+                    side_effect=[(1, VERSION_REJECT), (0, CLASSICAL_OUT)],
+                ) as hs:
+                    res = check_tls.check("dualstack.example.com", 443, connect_hosts=[ip_v6, ip_v4])
+        self.assertEqual(res["verdict"], "NO_TLS13")
+        self.assertEqual([c.kwargs["connect_host"] for c in hs.call_args_list], [ip_v6])
+
+        # End-to-end CLI via main(): getaddrinfo returns AAAA + A, first fails, second succeeds with PQ.
+        fake_dual = [
+            (socket.AF_INET6, socket.SOCK_STREAM, 6, "", (ip_v6, 443, 0, 0)),
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", (ip_v4, 443)),
+        ]
+        buf = io.StringIO()
+        with mock.patch.object(check_tls.socket, "getaddrinfo", return_value=fake_dual):
+            with mock.patch.object(check_tls.shutil, "which", return_value="openssl"):
+                with mock.patch.object(check_tls, "openssl_version", return_value=((3, 5, 0), "OpenSSL 3.5.0")):
+                    with mock.patch.object(
+                        check_tls,
+                        "run",
+                        side_effect=[(1, "connect:errno=101\n"), (1, "connect:errno=101\n"), (0, PQ_OUT)],
+                    ) as run_mock:
+                        with mock.patch.object(sys, "argv", ["check_tls.py", "dualstack.example.com", "--json"]):
+                            with mock.patch.object(sys, "stdout", buf):
+                                rc = check_tls.main()
+        self.assertEqual(rc, 0)
+        data = json.loads(buf.getvalue())
+        self.assertEqual(data["verdict"], "PQ_KEY_EXCHANGE_OK")
+        self.assertEqual(data["connected_ip"], ip_v4)
+        connects = [c[0][0][c[0][0].index("-connect") + 1] for c in run_mock.call_args_list]
+        self.assertEqual(connects, [f"[{ip_v6}]:443", f"[{ip_v6}]:443", f"{ip_v4}:443"])
+
+        # Direct check(host, port, connect_host=...) compatibility.
+        with mock.patch.object(check_tls.shutil, "which", return_value="openssl"):
+            with mock.patch.object(check_tls, "openssl_version", return_value=((3, 5, 0), "OpenSSL 3.5.0")):
+                with mock.patch.object(check_tls, "handshake", return_value=(0, PQ_OUT)) as hs:
+                    res = check_tls.check("example.com", 443, connect_host=ip_v4)
+        self.assertEqual(res["verdict"], "PQ_KEY_EXCHANGE_OK")
+        self.assertEqual(hs.call_args.kwargs["connect_host"], ip_v4)
+
+    def test_ssrf_rejects_if_any_resolved_ip_is_non_public(self):
+        import io
+        import socket
+
+        mixed_cases = [
+            ("93.184.216.34", "127.0.0.1"),
+            ("2606:4700:4700::1111", "169.254.169.254"),
+            ("93.184.216.34", "::ffff:10.0.0.5"),
+        ]
+        for pub_ip, priv_ip in mixed_cases:
+            fake_info = [
+                (socket.AF_INET6 if ":" in pub_ip else socket.AF_INET, socket.SOCK_STREAM, 6, "", (pub_ip, 443)),
+                (socket.AF_INET6 if ":" in priv_ip else socket.AF_INET, socket.SOCK_STREAM, 6, "", (priv_ip, 443)),
+            ]
+            stderr_buf = io.StringIO()
+            with mock.patch.object(check_tls.socket, "getaddrinfo", return_value=fake_info):
+                with mock.patch.object(check_tls, "check") as chk:
+                    with mock.patch.object(sys, "argv", ["check_tls.py", "mixed.example.com"]):
+                        with mock.patch.object(sys, "stderr", stderr_buf):
+                            rc = check_tls.main()
+            self.assertEqual(rc, 2, f"expected exit 2 for {(pub_ip, priv_ip)}")
+            chk.assert_not_called()
+
+        # With --allow-private, both resolved IPs are retained and passed to check().
+        fake_mixed = [
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 443)),
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("10.0.0.5", 443)),
+        ]
+        stdout_buf = io.StringIO()
+        stderr_buf = io.StringIO()
+        with mock.patch.object(check_tls.socket, "getaddrinfo", return_value=fake_mixed):
+            with mock.patch.object(
+                check_tls,
+                "check",
+                return_value={"host": "mixed.example.com", "port": 443, "verdict": "PQ_KEY_EXCHANGE_OK", "notes": []},
+            ) as chk:
+                with mock.patch.object(sys, "argv", ["check_tls.py", "mixed.example.com", "--allow-private", "--json"]):
+                    with mock.patch.object(sys, "stdout", stdout_buf):
+                        with mock.patch.object(sys, "stderr", stderr_buf):
+                            rc = check_tls.main()
+        self.assertEqual(rc, 0)
+        chk.assert_called_once_with("mixed.example.com", 443, connect_hosts=["93.184.216.34", "10.0.0.5"])
+
 
 if __name__ == "__main__":
     unittest.main()

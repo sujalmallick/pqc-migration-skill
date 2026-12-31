@@ -1,0 +1,772 @@
+{
+  "batch": "A",
+  "evaluated_at": "2026-12-30",
+  "note": "Unseen open-source repos not present in benchmarks/pinned_repos.json. Round 1 (after initial audit fixes) vs Round 2 (after general unseen-repo fixes) at identical commits.",
+  "totals": {
+    "repos_evaluated": 4,
+    "total_files_scanned": 1535,
+    "round1_total_findings": 305,
+    "round2_total_findings": 301,
+    "round1_high_medium_inspected": 64,
+    "round1_high_medium_tp": 56,
+    "round1_high_medium_fp": 8,
+    "round1_high_medium_precision": 0.875,
+    "round2_high_medium_inspected": 59,
+    "round2_high_medium_tp": 57,
+    "round2_high_medium_fp": 2,
+    "round2_high_medium_precision": 0.9661,
+    "delta_findings": -4,
+    "delta_high_medium_fp": -6,
+    "delta_high_medium_precision_pp": 9.1,
+    "round1_cbom_pqc_total": 1,
+    "round2_cbom_pqc_total": 0,
+    "round1_cbom_libraries_total": 5,
+    "round2_cbom_libraries_total": 13,
+    "sarif_orphan_rule_ids_total": 0,
+    "mermaid_issues_total": 0
+  },
+  "verified_round2_fixes": [
+    "Rust #[cfg(test)] inline tests (jsonwebtoken): src/jwk.rs:783 ML-DSA-44 downgraded to tests/low and CBOM pqc 1 -> 0; src/header.rs:385 jwt-sig downgraded MEDIUM/high/src -> INFO/low/tests.",
+    "pyproject.toml filtering (urllib3 & authlib): urllib3 pyproject.toml:192 HIGH tls-protocols (pytest filterwarnings) removed; urllib3 crypto-libs representative line moved 13 (keyword \"ssl\") -> 97 (\"cryptography>=44.0.2\").",
+    "authlib precision & recall: all 4 Round 1 FPs removed (errors.py:57, ec_key.py:44, oct_key.py:16, rsa_key.py:24); OAuth1 RSA-SHA1 recall gap fixed (oauth1/rfc5849/rsa.py:20,29 detected as rsa-sign).",
+    "jsonwebtoken ecc-keygen import FP removed: src/crypto/rust_crypto/ecdsa.rs:8 (`use p256::ecdsa::{...}`) eliminated; mod.rs count dropped 4 -> 2.",
+    "Maven pom.xml CBOM extraction (jjwt): 0 -> 8 unique Maven PURLs (incl. bcprov-jdk18on@1.84 & bcpkix-jdk18on@1.84), Graph 117/132 -> 125/145, while all 9 pom.xml files remain scanned as manifests (10 findings).",
+    "All Round 1 invariants remain green: JSON schema parity (True), SARIF rules=19 with 0 orphans, CBOM keygen primitive=unknown, 0 backup-upload algorithm assets, urllib3 --exclude uv.lock parity (5->0 libs, 24/41->18/36 graph), Mermaid clean."
+  ],
+  "remaining_open_gaps": [
+    "authlib/jose/rfc7518/jwe_algs.py:325 (NEW minor misattribution): padding.PKCS1v15() inside RSAAlgorithm(\"RSA1_5\", ...) triggers MEDIUM rsa-sign even though it is JWE RSA encryption padding (already caught as HIGH rsa-encrypt).",
+    "jsonwebtoken/src/crypto/rust_crypto/mod.rs:47,59 (residual FP): `p256::elliptic_curve::sec1::Coordinates::Uncompressed` / `p384::...` coordinate extraction still triggers MEDIUM ecc-keygen.",
+    "jsonwebtoken/src/crypto/rust_crypto/rsa.rs: jwt-sig matches define_rsa_signer! lines, but rsa-sign has 0 hits on Pkcs1v15Sign / Pss / RsaPrivateKey::from_pkcs1_der.",
+    "jsonwebtoken/src/encoding.rs: no src-level findings on PEM key loaders (from_rsa_pem/from_ec_pem/from_ed_pem).",
+    "urllib3/src/urllib3/connection.py: 0 findings on core TLS wrapper (stdlib ssl not in crypto-libs; ssl.CERT_NONE intentionally skipped as non-PQC bypass).",
+    "urllib3/dummyserver/certs/*: INFO key-files classified as path_type=src instead of tests (deliberately not hardcoded).",
+    "jjwt/JcaTemplate.java:440,484,517: dynamic variable jcaName calls not matched directly (file still covered via kex-ecdh on X25519/X448/KeyAgreement).",
+    "jjwt UX note: collapsed finding snippets on ECCurve.java (30/114) and EcSignatureAlgorithm.java (38/58/132) display the import line rather than instantiation line."
+  ],
+  "repos": [
+    {
+      "name": "authlib",
+      "url": "https://github.com/authlib/authlib.git",
+      "ecosystem": "python",
+      "commit": "fad2222c193c8efdbb39bc9c78dc2fbcc76b13f8",
+      "scanner_flags": {
+        "combined": "--json-out <file> --sarif-out <file> --cbom-out <file> --graph-out <file> --graph-format json --json",
+        "mermaid": "--graph --graph-format mermaid"
+      },
+      "files_scanned": 591,
+      "round1": {
+        "total_findings": 116,
+        "by_severity": {
+          "HIGH": 6,
+          "MEDIUM": 23,
+          "INFO": 87
+        },
+        "by_confidence": {
+          "high": 29,
+          "medium": 1,
+          "low": 86
+        },
+        "by_path_type": {
+          "src": 31,
+          "tests": 53,
+          "docs": 32
+        },
+        "by_rule": {
+          "jwt-sig": 78,
+          "kex-ecdh": 13,
+          "key-files": 7,
+          "rsa-encrypt": 6,
+          "rsa-sign": 5,
+          "ecc-keygen": 4,
+          "rsa-keygen": 2,
+          "crypto-libs": 1
+        },
+        "runtime_combined_sec": 5.056,
+        "runtime_mermaid_sec": 5.127,
+        "cbom_migration_statuses": {
+          "needs-review": 116
+        },
+        "cbom_library_count": 0,
+        "graph_summary": {
+          "nodes": 107,
+          "edges": 130,
+          "buckets": {
+            "DO NOW": 6,
+            "PLAN LATER": 7,
+            "KEEP FLEXIBLE": 16,
+            "SKIPPED": 87
+          }
+        },
+        "high_medium_total": 29,
+        "high_medium_tp": 25,
+        "high_medium_fp": 4,
+        "high_medium_precision": 0.8621
+      },
+      "round2": {
+        "total_findings": 114,
+        "by_severity": {
+          "HIGH": 5,
+          "MEDIUM": 22,
+          "INFO": 87
+        },
+        "by_confidence": {
+          "high": 27,
+          "medium": 1,
+          "low": 86
+        },
+        "by_path_type": {
+          "src": 29,
+          "tests": 53,
+          "docs": 32
+        },
+        "by_rule": {
+          "jwt-sig": 78,
+          "kex-ecdh": 12,
+          "key-files": 7,
+          "rsa-encrypt": 6,
+          "ecc-keygen": 4,
+          "rsa-sign": 4,
+          "rsa-keygen": 2,
+          "crypto-libs": 1
+        },
+        "runtime_combined_sec": 5.178,
+        "runtime_mermaid_sec": 4.825,
+        "json_schema_parity_keys_match": true,
+        "json_stdout_has_skill_version": true,
+        "sarif_rules_defined": 19,
+        "sarif_orphan_rule_ids": [],
+        "cbom_migration_statuses": {
+          "needs-review": 114
+        },
+        "cbom_bogus_backup_algorithms": [],
+        "cbom_keygen_primitives": [
+          {
+            "name": "ecc-keygen",
+            "primitive": "unknown"
+          },
+          {
+            "name": "ecc-keygen",
+            "primitive": "unknown"
+          },
+          {
+            "name": "rsa-keygen",
+            "primitive": "unknown"
+          },
+          {
+            "name": "ecc-keygen",
+            "primitive": "unknown"
+          },
+          {
+            "name": "ecc-keygen",
+            "primitive": "unknown"
+          },
+          {
+            "name": "rsa-keygen",
+            "primitive": "unknown"
+          }
+        ],
+        "cbom_library_count": 0,
+        "cbom_libraries_sample": [],
+        "cbom_gitignored_lockfiles": [],
+        "graph_summary": {
+          "nodes": 106,
+          "edges": 128,
+          "buckets": {
+            "DO NOW": 5,
+            "PLAN LATER": 6,
+            "KEEP FLEXIBLE": 16,
+            "SKIPPED": 87
+          }
+        },
+        "graph_gitignored_files": [],
+        "mermaid_valid_header": true,
+        "mermaid_lines": 235,
+        "mermaid_issues": []
+      },
+      "deltas_r1_to_r2": {
+        "total_findings": -2,
+        "high_medium_total": -2,
+        "high_medium_tp": 1,
+        "high_medium_fp": -3,
+        "high_medium_precision_pp": 10.1,
+        "cbom_pqc_count": 0,
+        "cbom_library_count": 0
+      },
+      "manual_review": {
+        "high_medium_total": 27,
+        "true_positives": 26,
+        "false_positives": 1,
+        "precision_high_medium": 0.963,
+        "round1_to_round2_changes": {
+          "removed_false_positives": [
+            "authlib/jose/errors.py:57 (HIGH kex-ecdh exception string)",
+            "authlib/jose/rfc7518/ec_key.py:44 (MEDIUM rsa-sign SSH_PUBLIC_PREFIX ecdsa-sha2-)",
+            "authlib/jose/rfc7518/oct_key.py:16,19,22 (MEDIUM rsa-sign POSSIBLE_UNSAFE_KEYS blocklist)",
+            "authlib/jose/rfc7518/rsa_key.py:24 (MEDIUM rsa-sign SSH_PUBLIC_PREFIX ssh-rsa)"
+          ],
+          "added_true_positives": [
+            "authlib/oauth1/rfc5849/rsa.py:20,29 (MEDIUM rsa-sign padding.PKCS1v15() sign/verify)"
+          ],
+          "added_false_positives": [
+            "authlib/jose/rfc7518/jwe_algs.py:325 (MEDIUM rsa-sign on RSAAlgorithm(\"RSA1_5\", ..., padding.PKCS1v15()) \u2014 JWE encryption padding, already flagged as HIGH rsa-encrypt)"
+          ],
+          "improved_existing": [
+            "authlib/jose/rfc7518/jws_algs.py: line 182 -> 87, count 2 -> 3 (now also detects padding.PKCS1v15() alongside padding.PSS())",
+            "pyproject.toml: crypto-libs count 6 -> 5 (skipped metadata keyword line)"
+          ]
+        },
+        "false_positive_samples": [
+          {
+            "file": "authlib/jose/rfc7518/jwe_algs.py",
+            "line": 325,
+            "rule": "rsa-sign",
+            "severity": "MEDIUM",
+            "reason": "Rule misattribution: padding.PKCS1v15() inside RSAAlgorithm(\"RSA1_5\", ...) is JWE RSA encryption padding (already caught as HIGH rsa-encrypt), not RSA signing."
+          }
+        ],
+        "false_negative_notes": []
+      }
+    },
+    {
+      "name": "urllib3",
+      "url": "https://github.com/urllib3/urllib3.git",
+      "ecosystem": "python",
+      "commit": "ab27bad433786d7b233cbd58d27bd9e20efd1914",
+      "scanner_flags": {
+        "combined": "--json-out <file> --sarif-out <file> --cbom-out <file> --graph-out <file> --graph-format json --json",
+        "mermaid": "--graph --graph-format mermaid"
+      },
+      "files_scanned": 141,
+      "round1": {
+        "total_findings": 16,
+        "by_severity": {
+          "HIGH": 3,
+          "INFO": 13
+        },
+        "by_confidence": {
+          "high": 3,
+          "medium": 5,
+          "low": 8
+        },
+        "by_path_type": {
+          "src": 8,
+          "tests": 7,
+          "docs": 1
+        },
+        "by_rule": {
+          "tls-protocols": 9,
+          "key-files": 5,
+          "crypto-libs": 1,
+          "kex-ecdh": 1
+        },
+        "runtime_combined_sec": 2.568,
+        "runtime_mermaid_sec": 2.442,
+        "cbom_migration_statuses": {
+          "needs-review": 16
+        },
+        "cbom_library_count": 5,
+        "graph_summary": {
+          "nodes": 24,
+          "edges": 42,
+          "buckets": {
+            "DO NOW": 3,
+            "PLAN LATER": 0,
+            "KEEP FLEXIBLE": 0,
+            "SKIPPED": 13
+          }
+        },
+        "high_medium_total": 3,
+        "high_medium_tp": 2,
+        "high_medium_fp": 1,
+        "high_medium_precision": 0.6667
+      },
+      "round2": {
+        "total_findings": 15,
+        "by_severity": {
+          "HIGH": 2,
+          "INFO": 13
+        },
+        "by_confidence": {
+          "high": 2,
+          "medium": 5,
+          "low": 8
+        },
+        "by_path_type": {
+          "src": 7,
+          "tests": 7,
+          "docs": 1
+        },
+        "by_rule": {
+          "tls-protocols": 8,
+          "key-files": 5,
+          "crypto-libs": 1,
+          "kex-ecdh": 1
+        },
+        "runtime_combined_sec": 3.286,
+        "runtime_mermaid_sec": 2.692,
+        "json_schema_parity_keys_match": true,
+        "json_stdout_has_skill_version": true,
+        "sarif_rules_defined": 19,
+        "sarif_orphan_rule_ids": [],
+        "cbom_migration_statuses": {
+          "needs-review": 15
+        },
+        "cbom_bogus_backup_algorithms": [],
+        "cbom_keygen_primitives": [],
+        "cbom_library_count": 5,
+        "cbom_libraries_sample": [
+          "pkg:pypi/certifi@2026.10.23",
+          "pkg:pypi/cryptography@2.3",
+          "pkg:pypi/cryptography@50.0.2",
+          "pkg:pypi/pyopenssl@19.0.0",
+          "pkg:pypi/pyopenssl@26.4.0"
+        ],
+        "cbom_gitignored_lockfiles": [],
+        "graph_summary": {
+          "nodes": 24,
+          "edges": 41,
+          "buckets": {
+            "DO NOW": 2,
+            "PLAN LATER": 0,
+            "KEEP FLEXIBLE": 0,
+            "SKIPPED": 13
+          }
+        },
+        "graph_gitignored_files": [],
+        "mermaid_valid_header": true,
+        "mermaid_lines": 66,
+        "mermaid_issues": []
+      },
+      "deltas_r1_to_r2": {
+        "total_findings": -1,
+        "high_medium_total": -1,
+        "high_medium_tp": 0,
+        "high_medium_fp": -1,
+        "high_medium_precision_pp": 33.3,
+        "cbom_pqc_count": 0,
+        "cbom_library_count": 0
+      },
+      "manual_review": {
+        "high_medium_total": 2,
+        "true_positives": 2,
+        "false_positives": 0,
+        "precision_high_medium": 1.0,
+        "classification_notes": "Both remaining HIGH findings (pyopenssl.py:78, util/ssl_.py:85) are legitimate compatibility-shim leads rather than insecure defaults; ssl_.py:260 explicitly defaults context.minimum_version = TLSVersion.TLSv1_2.",
+        "round1_to_round2_changes": {
+          "removed_false_positives": [
+            "pyproject.toml:192,193,194 (HIGH tls-protocols pytest filterwarnings regex)"
+          ],
+          "improved_existing": [
+            "pyproject.toml: crypto-libs representative line 13 (PyPI keyword \"ssl\") -> line 97 (\"cryptography>=44.0.2\"), count 12 -> 11"
+          ]
+        },
+        "false_positive_samples": [
+          {
+            "file": "dummyserver/certs/{cacert.key,cacert.pem,server.crt,server.key}",
+            "line": 1,
+            "rule": "key-files",
+            "severity": "INFO",
+            "reason": "Non-H/M: test dummy server certificates still classified as path_type=src (conf=medium) instead of tests (deliberately not hardcoded)."
+          }
+        ],
+        "false_negative_notes": [
+          {
+            "file": "src/urllib3/connection.py",
+            "lines": [
+              57,
+              61,
+              904,
+              1059,
+              1106,
+              1125
+            ],
+            "pattern": "create_urllib3_context / ssl_wrap_socket / resolve_cert_reqs",
+            "reason": "No finding emitted on core TLS wrapper (ssl.CERT_NONE intentionally skipped as non-PQC bypass check; stdlib ssl imports not in crypto-libs)."
+          }
+        ],
+        "lockfile_filter_parity_check": {
+          "lockfile": "uv.lock",
+          "cbom_libs_normal": 5,
+          "cbom_libs_with_exclude": 0,
+          "graph_nodes_normal": 24,
+          "graph_edges_normal": 41,
+          "graph_nodes_with_exclude": 18,
+          "graph_edges_with_exclude": 36,
+          "passed": true
+        }
+      }
+    },
+    {
+      "name": "jsonwebtoken",
+      "url": "https://github.com/Keats/jsonwebtoken.git",
+      "ecosystem": "rust",
+      "commit": "086698c51620fb4fe113e3e1c0e7825b52108b25",
+      "scanner_flags": {
+        "combined": "--json-out <file> --sarif-out <file> --cbom-out <file> --graph-out <file> --graph-format json --json",
+        "mermaid": "--graph --graph-format mermaid"
+      },
+      "files_scanned": 70,
+      "round1": {
+        "total_findings": 41,
+        "by_severity": {
+          "HIGH": 1,
+          "MEDIUM": 13,
+          "INFO": 27
+        },
+        "by_confidence": {
+          "high": 14,
+          "medium": 2,
+          "low": 25
+        },
+        "by_path_type": {
+          "src": 20,
+          "docs": 3,
+          "tests": 18
+        },
+        "by_rule": {
+          "jwt-sig": 22,
+          "key-files": 12,
+          "ecc-keygen": 3,
+          "rsa-encrypt": 1,
+          "crypto-libs": 1,
+          "pqc-present": 1,
+          "rsa-keygen": 1
+        },
+        "runtime_combined_sec": 0.445,
+        "runtime_mermaid_sec": 0.469,
+        "cbom_migration_statuses": {
+          "needs-review": 40,
+          "pqc": 1
+        },
+        "cbom_library_count": 0,
+        "graph_summary": {
+          "nodes": 43,
+          "edges": 41,
+          "buckets": {
+            "DO NOW": 1,
+            "PLAN LATER": 2,
+            "KEEP FLEXIBLE": 11,
+            "SKIPPED": 27
+          }
+        },
+        "high_medium_total": 14,
+        "high_medium_tp": 11,
+        "high_medium_fp": 3,
+        "high_medium_precision": 0.7857
+      },
+      "round2": {
+        "total_findings": 40,
+        "by_severity": {
+          "HIGH": 1,
+          "MEDIUM": 11,
+          "INFO": 28
+        },
+        "by_confidence": {
+          "high": 12,
+          "medium": 1,
+          "low": 27
+        },
+        "by_path_type": {
+          "src": 17,
+          "docs": 3,
+          "tests": 20
+        },
+        "by_rule": {
+          "jwt-sig": 22,
+          "key-files": 12,
+          "ecc-keygen": 2,
+          "rsa-encrypt": 1,
+          "crypto-libs": 1,
+          "pqc-present": 1,
+          "rsa-keygen": 1
+        },
+        "runtime_combined_sec": 0.477,
+        "runtime_mermaid_sec": 0.472,
+        "json_schema_parity_keys_match": true,
+        "json_stdout_has_skill_version": true,
+        "sarif_rules_defined": 19,
+        "sarif_orphan_rule_ids": [],
+        "cbom_migration_statuses": {
+          "needs-review": 40
+        },
+        "cbom_bogus_backup_algorithms": [],
+        "cbom_keygen_primitives": [
+          {
+            "name": "ecc-keygen",
+            "primitive": "unknown"
+          },
+          {
+            "name": "ecc-keygen",
+            "primitive": "unknown"
+          },
+          {
+            "name": "rsa-keygen",
+            "primitive": "unknown"
+          }
+        ],
+        "cbom_library_count": 0,
+        "cbom_libraries_sample": [],
+        "cbom_gitignored_lockfiles": [],
+        "graph_summary": {
+          "nodes": 43,
+          "edges": 40,
+          "buckets": {
+            "DO NOW": 1,
+            "PLAN LATER": 1,
+            "KEEP FLEXIBLE": 10,
+            "SKIPPED": 28
+          }
+        },
+        "graph_gitignored_files": [],
+        "mermaid_valid_header": true,
+        "mermaid_lines": 84,
+        "mermaid_issues": []
+      },
+      "deltas_r1_to_r2": {
+        "total_findings": -1,
+        "high_medium_total": -2,
+        "high_medium_tp": 0,
+        "high_medium_fp": -2,
+        "high_medium_precision_pp": 13.1,
+        "cbom_pqc_count": -1,
+        "cbom_library_count": 0
+      },
+      "manual_review": {
+        "high_medium_total": 12,
+        "true_positives": 11,
+        "false_positives": 1,
+        "precision_high_medium": 0.9167,
+        "round1_to_round2_changes": {
+          "removed_false_positives": [
+            "src/crypto/rust_crypto/ecdsa.rs:8,11,12 (MEDIUM ecc-keygen on `use p256::ecdsa::{...}` import)"
+          ],
+          "downgraded_inline_cfg_test": [
+            "src/jwk.rs:783 (pqc-present on ML-DSA-44 `assert!(!jwk.is_supported())` inside #[cfg(test)]): confidence medium -> low, path_type src -> tests, CBOM pqc 1 -> 0",
+            "src/header.rs:385 (jwt-sig inside #[cfg(test)]): severity MEDIUM -> INFO, confidence high -> low, path_type src -> tests"
+          ],
+          "improved_existing": [
+            "src/crypto/rust_crypto/mod.rs: ecc-keygen count 4 -> 2, line 7 (`use p256::...` import) -> line 47 (`p256::elliptic_curve::sec1::Coordinates::Uncompressed`)"
+          ]
+        },
+        "false_positive_samples": [
+          {
+            "file": "src/crypto/rust_crypto/mod.rs",
+            "line": 47,
+            "rule": "ecc-keygen",
+            "severity": "MEDIUM",
+            "reason": "Residual over-broad match on SEC1 public-key coordinate extraction (`p256::elliptic_curve::sec1::Coordinates::Uncompressed`, and `p384::...` at line 59), not key generation."
+          }
+        ],
+        "false_negative_notes": [
+          {
+            "file": "src/crypto/rust_crypto/rsa.rs",
+            "lines": [
+              5,
+              32
+            ],
+            "pattern": "Pkcs1v15Sign / Pss / RsaPrivateKey::from_pkcs1_der",
+            "reason": "jwt-sig matched define_rsa_signer! lines, but rsa-sign emitted 0 hits for RustCrypto RSA signing primitives."
+          },
+          {
+            "file": "src/encoding.rs",
+            "lines": [
+              69,
+              90,
+              100
+            ],
+            "pattern": "from_rsa_pem / from_ec_pem / from_ed_pem",
+            "reason": "No src-level findings on PEM key loaders (only INFO/low docstring hit at line 86)."
+          }
+        ]
+      }
+    },
+    {
+      "name": "jjwt",
+      "url": "https://github.com/jwtk/jjwt.git",
+      "ecosystem": "java",
+      "commit": "fb71496164c71442d08adec4571d9616ed5e1b8d",
+      "scanner_flags": {
+        "combined": "--json-out <file> --sarif-out <file> --cbom-out <file> --graph-out <file> --graph-format json --json",
+        "mermaid": "--graph --graph-format mermaid"
+      },
+      "files_scanned": 733,
+      "round1": {
+        "total_findings": 132,
+        "by_severity": {
+          "HIGH": 8,
+          "MEDIUM": 10,
+          "INFO": 114
+        },
+        "by_confidence": {
+          "high": 18,
+          "medium": 9,
+          "low": 105
+        },
+        "by_path_type": {
+          "src": 31,
+          "docs": 4,
+          "tests": 97
+        },
+        "by_rule": {
+          "jwt-sig": 59,
+          "key-files": 26,
+          "kex-ecdh": 23,
+          "rsa-encrypt": 11,
+          "crypto-libs": 9,
+          "ecc-keygen": 2,
+          "rsa-sign": 1,
+          "rsa-keygen": 1
+        },
+        "runtime_combined_sec": 2.199,
+        "runtime_mermaid_sec": 2.163,
+        "cbom_migration_statuses": {
+          "needs-review": 132
+        },
+        "cbom_library_count": 0,
+        "graph_summary": {
+          "nodes": 117,
+          "edges": 132,
+          "buckets": {
+            "DO NOW": 8,
+            "PLAN LATER": 3,
+            "KEEP FLEXIBLE": 7,
+            "SKIPPED": 114
+          }
+        },
+        "high_medium_total": 18,
+        "high_medium_tp": 18,
+        "high_medium_fp": 0,
+        "high_medium_precision": 1.0
+      },
+      "round2": {
+        "total_findings": 132,
+        "by_severity": {
+          "HIGH": 8,
+          "MEDIUM": 10,
+          "INFO": 114
+        },
+        "by_confidence": {
+          "high": 18,
+          "medium": 9,
+          "low": 105
+        },
+        "by_path_type": {
+          "src": 31,
+          "docs": 4,
+          "tests": 97
+        },
+        "by_rule": {
+          "jwt-sig": 59,
+          "key-files": 26,
+          "kex-ecdh": 23,
+          "rsa-encrypt": 11,
+          "crypto-libs": 9,
+          "ecc-keygen": 2,
+          "rsa-sign": 1,
+          "rsa-keygen": 1
+        },
+        "runtime_combined_sec": 2.424,
+        "runtime_mermaid_sec": 2.286,
+        "json_schema_parity_keys_match": true,
+        "json_stdout_has_skill_version": true,
+        "sarif_rules_defined": 19,
+        "sarif_orphan_rule_ids": [],
+        "cbom_migration_statuses": {
+          "needs-review": 132
+        },
+        "cbom_bogus_backup_algorithms": [],
+        "cbom_keygen_primitives": [
+          {
+            "name": "ecc-keygen",
+            "primitive": "unknown"
+          },
+          {
+            "name": "ecc-keygen",
+            "primitive": "unknown"
+          },
+          {
+            "name": "rsa-keygen",
+            "primitive": "unknown"
+          }
+        ],
+        "cbom_library_count": 8,
+        "cbom_libraries_sample": [
+          "pkg:maven/io.jsonwebtoken/jjwt@0.14.0-SNAPSHOT",
+          "pkg:maven/io.jsonwebtoken/jjwt-api@0.14.0-SNAPSHOT",
+          "pkg:maven/io.jsonwebtoken/jjwt-gson@0.14.0-SNAPSHOT",
+          "pkg:maven/io.jsonwebtoken/jjwt-impl@0.14.0-SNAPSHOT",
+          "pkg:maven/io.jsonwebtoken/jjwt-jackson@0.14.0-SNAPSHOT",
+          "pkg:maven/io.jsonwebtoken/jjwt-orgjson@0.14.0-SNAPSHOT",
+          "pkg:maven/org.bouncycastle/bcpkix-jdk18on@1.84",
+          "pkg:maven/org.bouncycastle/bcprov-jdk18on@1.84"
+        ],
+        "cbom_gitignored_lockfiles": [],
+        "graph_summary": {
+          "nodes": 125,
+          "edges": 145,
+          "buckets": {
+            "DO NOW": 8,
+            "PLAN LATER": 3,
+            "KEEP FLEXIBLE": 7,
+            "SKIPPED": 114
+          }
+        },
+        "graph_gitignored_files": [],
+        "mermaid_valid_header": true,
+        "mermaid_lines": 271,
+        "mermaid_issues": []
+      },
+      "deltas_r1_to_r2": {
+        "total_findings": 0,
+        "high_medium_total": 0,
+        "high_medium_tp": 0,
+        "high_medium_fp": 0,
+        "high_medium_precision_pp": 0.0,
+        "cbom_pqc_count": 0,
+        "cbom_library_count": 8
+      },
+      "manual_review": {
+        "high_medium_total": 18,
+        "true_positives": 18,
+        "false_positives": 0,
+        "precision_high_medium": 1.0,
+        "snippet_quality_note": "ECCurve.java (line 30/114) and EcSignatureAlgorithm.java (line 38/58/132) are genuine ECGenParameterSpec key-pair parameter uses (TP), though the collapsed finding snippet displays the `import` line (30/38) instead of the `new ECGenParameterSpec(...)` instantiation line.",
+        "round1_to_round2_changes": {
+          "maven_pom_xml_cbom": {
+            "cbom_libs_before": 0,
+            "cbom_libs_after": 8,
+            "graph_nodes_before": 117,
+            "graph_nodes_after": 125,
+            "graph_edges_before": 132,
+            "graph_edges_after": 145,
+            "pom_xml_still_scanned_as_manifest": true,
+            "pom_xml_manifest_findings": 10,
+            "extracted_purls": [
+              "pkg:maven/io.jsonwebtoken/jjwt@0.14.0-SNAPSHOT",
+              "pkg:maven/io.jsonwebtoken/jjwt-api@0.14.0-SNAPSHOT",
+              "pkg:maven/io.jsonwebtoken/jjwt-gson@0.14.0-SNAPSHOT",
+              "pkg:maven/io.jsonwebtoken/jjwt-impl@0.14.0-SNAPSHOT",
+              "pkg:maven/io.jsonwebtoken/jjwt-jackson@0.14.0-SNAPSHOT",
+              "pkg:maven/io.jsonwebtoken/jjwt-orgjson@0.14.0-SNAPSHOT",
+              "pkg:maven/org.bouncycastle/bcpkix-jdk18on@1.84",
+              "pkg:maven/org.bouncycastle/bcprov-jdk18on@1.84"
+            ]
+          }
+        },
+        "false_positive_samples": [],
+        "false_negative_notes": [
+          {
+            "file": "impl/src/main/java/io/jsonwebtoken/impl/security/JcaTemplate.java",
+            "lines": [
+              440,
+              484,
+              517
+            ],
+            "pattern": "Cipher.getInstance / KeyPairGenerator.getInstance / Signature.getInstance",
+            "reason": "Dynamic variable jcaName calls are not directly matched (JcaTemplate.java was caught via kex-ecdh on X25519/X448/KeyAgreement)."
+          }
+        ]
+      }
+    }
+  ]
+}
