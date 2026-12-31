@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- **Offline TLS negotiated-group log summarizer (`summarize_tls_logs.py`, `cli.py`, `pyproject.toml`)**:
+  - Add offline privacy-safe `summarize_tls_logs.py` (`pqc-tls-logs` / `pqc-migration-skill tls-logs`) to aggregate negotiated TLS groups from Nginx (`$ssl_curve`), Envoy JSON, HAProxy, and plain logs (counts/percentages only; no raw IPs, rejects symlinks/binary/oversized inputs).
 - **Offline X.509/PEM/DER certificate inspector & pairing/IPsec benchmark (`cert_inspect.py`, `scan_repo.py`, `cbom.py`, `benchmarks/pairing_ipsec_eval.json`)**:
   - Add pure-stdlib ASN.1/DER/PEM X.509 inspector (`cert_inspect.py`) extracting public-key algorithm, named curve, bit size, `BasicConstraints` CA flag, and NIST Dec 30, 2026 transition tier without OpenSSL or external deps (never parses private keys).
   - Inspect binary DER certificates (`.der`/`.cer`/`.crt`) and PEM `CERTIFICATE` blocks in `scan_repo.py` (`HIGH` for non-test DSA / RSA `<2048`-bit, `MEDIUM` for non-test `<384`-bit EC CA) and emit CycloneDX 1.6 `assetType="certificate"` with `pqc:cert_*` / `pqc:nist_tier` properties in `cbom.py`.

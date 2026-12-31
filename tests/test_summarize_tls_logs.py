@@ -1,0 +1,142 @@
+import contextlib
+import io
+import json
+import os
+import sys
+import tempfile
+import unittest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SCRIPTS_DIR = os.path.join(ROOT, "pqc-migration", "scripts")
+if SCRIPTS_DIR not in sys.path:
+    sys.path.insert(0, SCRIPTS_DIR)
+if ROOT not in sys.path:
+    sys.path.insert(0, ROOT)
+
+import summarize_tls_logs  # noqa: E402
+from pqc_migration_cli import cli  # noqa: E402
+
+
+class TestSummarizeTlsLogs(unittest.TestCase):
+    def test_nginx_and_hex_nid_groups_with_no_pii_leak(self):
+        lines = [
+            '203.0.113.10 - Authorization: Bearer SECRET_TOK_123 "GET /api/v1/secret HTTP/2" ssl_curve=X25519MLKEM768',
+            '203.0.113.11 "GET / HTTP/2" ssl_curve=0x11ec',
+            '203.0.113.12 "GET / HTTP/2" ssl_curve=X25519',
+            '203.0.113.13 "GET / HTTP/2" ssl_curve=0x0017',
+            '203.0.113.14 "GET / HTTP/2" ssl_curve=-',
+            '203.0.113.15 "GET / HTTP/2" ssl_curve=203.0.113.99:443/evil',
+        ]
+        summary = summarize_tls_logs.summarize_lines(lines, fmt="nginx")
+        self.assertEqual(summary["total_connections"], 6)
+        self.assertEqual(summary["pq_hybrid"]["count"], 2)
+        self.assertEqual(summary["classical"]["count"], 2)
+        self.assertEqual(summary["unknown"]["count"], 2)
+        self.assertAlmostEqual(summary["pq_hybrid"]["pct"], 33.3)
+
+        rendered = summarize_tls_logs.render_markdown(summary)
+        self.assertIn("`X25519MLKEM768`", rendered)
+        self.assertIn("`prime256v1`", rendered)
+        self.assertNotIn("203.0.113", rendered)
+        self.assertNotIn("SECRET_TOK_123", rendered)
+        self.assertNotIn("/api/v1/secret", rendered)
+        self.assertNotIn("evil", rendered)
+        self.assertNotIn("quantum-safe", rendered.lower())
+
+    def test_envoy_json_dot_path_and_malformed_lines(self):
+        lines = [
+            json.dumps({"client_ip": "198.51.100.5", "tls": {"group": "X25519MLKEM768"}}),
+            json.dumps({"client_ip": "198.51.100.6", "tls": {"group": "SecP256r1MLKEM768"}}),
+            json.dumps({"client_ip": "198.51.100.7", "tls": {"group": "prime256v1"}}),
+            "{not valid json",
+            json.dumps(["not", "a", "dict"]),
+            "",
+        ]
+        summary = summarize_tls_logs.summarize_lines(lines, fmt="envoy", field="tls.group")
+        self.assertEqual(summary["total_connections"], 5)
+        self.assertEqual(summary["pq_hybrid"]["count"], 2)
+        self.assertEqual(summary["classical"]["count"], 1)
+        self.assertEqual(summary["unknown"]["count"], 2)
+        out = json.dumps(summary)
+        self.assertNotIn("198.51.100", out)
+
+    def test_haproxy_plain_and_auto_formats(self):
+        haproxy_lines = [
+            "192.0.2.1:5000 frontend~ backend/s1 ssl_fc_curve=X25519MLKEM768",
+            "192.0.2.2:5001 frontend~ backend/s1 ssl_fc_curve=secp384r1",
+        ]
+        s_hap = summarize_tls_logs.summarize_lines(haproxy_lines, fmt="haproxy")
+        self.assertEqual(s_hap["pq_hybrid"]["count"], 1)
+        self.assertEqual(s_hap["classical"]["count"], 1)
+
+        plain_lines = ["# header comment", "X25519MLKEM768", "X25519", "unknown_vendor_curve"]
+        s_plain = summarize_tls_logs.summarize_lines(plain_lines, fmt="plain")
+        self.assertEqual(s_plain["total_connections"], 3)
+        self.assertEqual(s_plain["pq_hybrid"]["count"], 1)
+        self.assertEqual(s_plain["classical"]["count"], 1)
+        self.assertEqual(s_plain["unknown"]["count"], 1)
+
+        auto_lines = [
+            json.dumps({"tls_group": "X25519MLKEM768"}),
+            "203.0.113.1 ssl_curve=X25519",
+            "prime256v1",
+            "203.0.113.2 garbage line without group",
+        ]
+        s_auto = summarize_tls_logs.summarize_lines(auto_lines, fmt="auto")
+        self.assertEqual(s_auto["pq_hybrid"]["count"], 1)
+        self.assertEqual(s_auto["classical"]["count"], 2)
+        self.assertEqual(s_auto["unknown"]["count"], 1)
+
+    def test_cli_json_symlink_binary_max_bytes_and_empty_file(self):
+        with tempfile.TemporaryDirectory() as d:
+            empty_path = os.path.join(d, "empty.log")
+            with open(empty_path, "w", encoding="utf-8") as fh:
+                fh.write("")
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = cli.main(["tls-logs", empty_path, "--json"])
+            self.assertEqual(rc, 0)
+            parsed = json.loads(buf.getvalue())
+            self.assertEqual(parsed["total_connections"], 0)
+            self.assertEqual(parsed["pq_hybrid"]["pct"], 0.0)
+
+            big_path = os.path.join(d, "big.log")
+            with open(big_path, "w", encoding="utf-8") as fh:
+                fh.write("X25519\n" * 20)
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err):
+                rc = summarize_tls_logs.main([big_path, "--max-bytes", "10"])
+            self.assertEqual(rc, 2)
+            self.assertIn("--max-bytes", err.getvalue())
+
+            bin_path = os.path.join(d, "bin.log")
+            with open(bin_path, "wb") as fh:
+                fh.write(b"\x00\x01\x02X25519")
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err):
+                rc = summarize_tls_logs.main([bin_path])
+            self.assertEqual(rc, 2)
+            self.assertIn("binary", err.getvalue())
+
+            link_path = os.path.join(d, "link.log")
+            try:
+                os.symlink(empty_path, link_path)
+            except (OSError, NotImplementedError):
+                pass
+            else:
+                err = io.StringIO()
+                with contextlib.redirect_stderr(err):
+                    rc = summarize_tls_logs.main([link_path])
+                self.assertEqual(rc, 2)
+                self.assertIn("symlink", err.getvalue())
+
+    def test_skips_overlong_lines(self):
+        overlong = "A" * (summarize_tls_logs.MAX_LINE_LEN + 50) + " ssl_curve=X25519"
+        summary = summarize_tls_logs.summarize_lines([overlong, "ssl_curve=X25519MLKEM768"])
+        self.assertEqual(summary["skipped_long_lines"], 1)
+        self.assertEqual(summary["total_connections"], 1)
+        self.assertEqual(summary["pq_hybrid"]["count"], 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

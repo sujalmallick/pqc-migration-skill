@@ -21,6 +21,7 @@ A single `check_tls.py` probe proves **server capability** with that PQ-capable 
 
 - Source log: `<Nginx $ssl_curve / Envoy / HAProxy / Cloudflare / none provided>`
 - Observed group share: `<e.g., X25519MLKEM768: 82%, X25519: 18%, unknown (no logs)>`
+- Summarize locally (no client IPs printed): `python pqc-migration/scripts/summarize_tls_logs.py <access.log>` (Nginx example: `log_format pqc '$time_iso8601 ssl_curve=$ssl_curve';`)
 
 ## Backup Key Handling & Disaster Recovery (if backups exist)
 

@@ -39,6 +39,7 @@ class TestPackaging(unittest.TestCase):
         self.assertTrue(os.path.isfile(os.path.join(root, "SKILL.md")))
         self.assertTrue(os.path.isfile(os.path.join(sdir, "scan_repo.py")))
         self.assertTrue(os.path.isfile(os.path.join(sdir, "check_tls.py")))
+        self.assertTrue(os.path.isfile(os.path.join(sdir, "summarize_tls_logs.py")))
         self.assertTrue(os.path.isfile(os.path.join(sdir, "install_commands.py")))
         self.assertTrue(os.path.isfile(os.path.join(sdir, "selftest.py")))
 
