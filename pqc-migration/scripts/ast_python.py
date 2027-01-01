@@ -74,6 +74,13 @@ _TRIVIA_TOKENS = frozenset({
     tokenize.COMMENT, tokenize.ENDMARKER,
 })
 
+# Key/certificate PEM headers must stay visible to the key-files rule even
+# when embedded in an assigned triple-quoted multiline Python string (#485).
+_PEM_HEADER_RE = re.compile(
+    r"-----BEGIN (?:RSA |EC |DSA |ED25519 |ENCRYPTED |OPENSSH )?PRIVATE KEY-----"
+    r"|-----BEGIN PGP PRIVATE KEY BLOCK-----|-----BEGIN CERTIFICATE-----"
+)
+
 
 def _collect_string_only_lines(tree, source):
     """Return the lines that hold nothing but docstring or multiline string text."""
@@ -94,7 +101,13 @@ def _collect_string_only_lines(tree, source):
             string_lines.update(range(start, end + 1))
         else:
             code_lines.update({start, end})
-    return string_lines - code_lines
+    lines = string_lines - code_lines
+    source_lines = source.splitlines()
+    return {
+        lineno for lineno in lines
+        if lineno - 1 >= len(source_lines)
+        or not _PEM_HEADER_RE.search(source_lines[lineno - 1])
+    }
 
 
 _SCOPE_NODES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)
