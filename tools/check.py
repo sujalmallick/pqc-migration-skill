@@ -197,7 +197,8 @@ def stage_syntax():
     for p in files:
         rel = os.path.relpath(p, ROOT)
         try:
-            src = open(p, encoding="utf-8").read()
+            with open(p, encoding="utf-8") as fh:
+                src = fh.read()
             ast.parse(src, filename=rel, feature_version=(3, 8))
         except SyntaxError as exc:
             return False, f"{rel}:{exc.lineno}: {exc.msg}", []
@@ -208,7 +209,8 @@ def stage_lint():
     files = iter_files(".py")
     for p in files:
         rel = os.path.relpath(p, ROOT)
-        raw = open(p, encoding="utf-8").read()
+        with open(p, encoding="utf-8") as fh:
+            raw = fh.read()
         if raw and not raw.endswith("\n"):
             return False, f"{rel}: missing final newline", []
         lines = raw.splitlines()
@@ -241,13 +243,14 @@ def stage_safety():
         checked += 1
         p = os.path.join(scripts_dir, fn)
         rel = os.path.relpath(p, ROOT).replace("\\", "/")
-        for i, ln in enumerate(open(p, encoding="utf-8"), 1):
-            stripped = ln.strip()
-            if stripped.startswith("#"):
-                continue
-            m = SAFETY_RX.search(ln)
-            if m and not re.search(r"#\s*allowlist:\s*\S+", ln):
-                return False, f"{rel}:{i}: '{m.group(1)}' requires '# allowlist: <reason>'", []
+        with open(p, encoding="utf-8") as fh:
+            for i, ln in enumerate(fh, 1):
+                stripped = ln.strip()
+                if stripped.startswith("#"):
+                    continue
+                m = SAFETY_RX.search(ln)
+                if m and not re.search(r"#\s*allowlist:\s*\S+", ln):
+                    return False, f"{rel}:{i}: '{m.group(1)}' requires '# allowlist: <reason>'", []
     return True, f"{checked} script(s) verified", []
 
 
@@ -256,14 +259,15 @@ def load_phrase_allowlist():
     entries = []
     if not os.path.isfile(path):
         return entries
-    for raw in open(path, encoding="utf-8"):
-        line = raw.strip()
-        if not line or line.startswith("#") or "|" not in line or "#" not in line:
-            continue
-        file_part, rest = line.split("|", 1)
-        substr_part, reason_part = rest.split("#", 1)
-        if reason_part.strip():
-            entries.append((file_part.strip(), substr_part.strip()))
+    with open(path, encoding="utf-8") as fh:
+        for raw in fh:
+            line = raw.strip()
+            if not line or line.startswith("#") or "|" not in line or "#" not in line:
+                continue
+            file_part, rest = line.split("|", 1)
+            substr_part, reason_part = rest.split("#", 1)
+            if reason_part.strip():
+                entries.append((file_part.strip(), substr_part.strip()))
     return entries
 
 
@@ -275,7 +279,8 @@ def stage_docs():
 
     for p in md_files:
         rel = os.path.relpath(p, ROOT).replace("\\", "/")
-        txt = open(p, encoding="utf-8").read()
+        with open(p, encoding="utf-8") as fh:
+            txt = fh.read()
         if ZW_BIDI_RX.search(txt):
             return False, f"{rel}: zero-width or bidi character found", warnings
         if HTML_COMMENT_RX.search(txt):
@@ -332,7 +337,8 @@ def stage_docs():
 
 def stage_frontmatter():
     skill_md = os.path.join(ROOT, "pqc-migration", "SKILL.md")
-    txt = open(skill_md, encoding="utf-8").read()
+    with open(skill_md, encoding="utf-8") as fh:
+        txt = fh.read()
     parts = txt.split("---\n", 2)
     if len(parts) < 3 or parts[0].strip():
         return False, "pqc-migration/SKILL.md: missing YAML frontmatter", []

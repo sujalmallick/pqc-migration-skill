@@ -87,6 +87,60 @@ class TestSummarizeTlsLogs(unittest.TestCase):
         self.assertEqual(s_auto["classical"]["count"], 2)
         self.assertEqual(s_auto["unknown"]["count"], 1)
 
+    def test_colon_separated_groups_and_new_ffdhe_hex_codes(self):
+        cases = [
+            ("ssl_curve: X25519", "X25519"),
+            ("ssl_fc_curve : secp384r1", "secp384r1"),
+            ("tls_group: 0x0103", "ffdhe6144"),
+            ("negotiated_group : 0x0104", "ffdhe8192"),
+            ("curve: X25519MLKEM768", "X25519MLKEM768"),
+            ("ssl_curve=X25519", "X25519"),
+        ]
+
+        for line, expected in cases:
+            with self.subTest(line=line):
+                self.assertEqual(
+                    summarize_tls_logs.extract_group(line, fmt="nginx"),
+                    expected,
+                )
+
+        unsafe_lines = [
+            "203.0.113.10 curve: -",
+            "203.0.113.11 curve: 203.0.113.99:443/evil",
+            "203.0.113.12 curve: /private/api/path",
+        ]
+
+        for line in unsafe_lines:
+            with self.subTest(line=line):
+                self.assertEqual(
+                    summarize_tls_logs.extract_group(line, fmt="nginx"),
+                    "unknown",
+                )
+
+        summary = summarize_tls_logs.summarize_lines(
+            unsafe_lines, fmt="nginx"
+        )
+        rendered = summarize_tls_logs.render_markdown(summary)
+
+        self.assertEqual(summary["unknown"]["count"], 3)
+        self.assertNotIn("203.0.113", rendered)
+        self.assertNotIn("evil", rendered)
+        self.assertNotIn("/private/api/path", rendered)
+
+    def test_auto_format_ffdhe_classification_and_uppercase_hex(self):
+        self.assertEqual(
+            summarize_tls_logs.extract_group("tls_group: 0x0103", fmt="auto"),
+            "ffdhe6144",
+        )
+        self.assertEqual(
+            summarize_tls_logs.classify_group("ffdhe6144"),
+            "classical",
+        )
+        self.assertEqual(
+            summarize_tls_logs.extract_group("tls_group: 0X0103", fmt="nginx"),
+            "ffdhe6144",
+        )
+
     def test_cli_json_symlink_binary_max_bytes_and_empty_file(self):
         with tempfile.TemporaryDirectory() as d:
             empty_path = os.path.join(d, "empty.log")

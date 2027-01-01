@@ -473,8 +473,10 @@ body {
   }
 
   .vp-links {
-    gap: 14px;
+    flex-wrap: wrap;
+    gap: 8px 14px;
     width: 100%;
+    overflow: visible;
   }
 
   .vp-divider {
@@ -483,6 +485,10 @@ body {
 
   .vp-main {
     padding: 28px 16px 52px;
+  }
+
+  .vp-doc :not(pre) > code {
+    overflow-wrap: anywhere;
   }
 
   .vp-doc h1 {

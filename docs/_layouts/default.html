@@ -33,6 +33,10 @@
             href="{{ '/' | relative_url }}"
           >Docs</a>
           <a
+            class="vp-link{% if page.name == 'learn.md' %} is-active{% endif %}"
+            href="{{ '/learn.html' | relative_url }}"
+          >Learn</a>
+          <a
             class="vp-link{% if page.name == 'benchmarks.md' %} is-active{% endif %}"
             href="{{ '/benchmarks.html' | relative_url }}"
           >Benchmarks</a>

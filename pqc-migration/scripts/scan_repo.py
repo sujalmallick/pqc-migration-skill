@@ -1249,9 +1249,11 @@ def scan(
             continue
         files_scanned += 1
         pem_certs = cert_inspect.inspect_pem_certificates(text) if "-----BEGIN CERTIFICATE-----" in text else []
-        py_parsed, py_string_lines, py_ast_hits, py_ast_edges = False, set(), [], []
+        py_parsed, py_string_lines, py_ast_hits, py_ast_edges, py_config_sources = False, set(), [], [], {}
         if fn.endswith(".py"):
-            py_parsed, py_string_lines, py_ast_hits, py_ast_edges = ast_python.analyze_python(text)
+            py_parsed, py_string_lines, py_ast_hits, py_ast_edges, py_config_sources = (
+                ast_python.analyze_python_with_config(text)
+            )
         file_has_finding = False
         text_low = text.lower()
         active_rules = [
@@ -1433,6 +1435,15 @@ def scan(
                     file_has_finding = True
                     if hit_snippets is not None:
                         hit_snippets.setdefault((cur_rid, rel_posix), []).append(norm_snip)
+                    def _resolved_cs(rule_id, ln, snip):
+                        if py_parsed and rule_id != "crypto-libs":
+                            ast_cs = py_config_sources.get(ln)
+                            if rule_id in _FIXED_ALG_KEYGEN_RULES and ast_cs == "config":
+                                return classify_config_source(rel, snip, rule_id)
+                            if ast_cs in ("config", "hardcoded"):
+                                return ast_cs
+                        return classify_config_source(rel, snip, rule_id)
+
                     if key not in deduped:
                         rec = {
                             "rule": cur_rid,
@@ -1440,7 +1451,7 @@ def scan(
                             "severity": cur_sev,
                             "confidence": confidence,
                             "path_type": effective_path_type,
-                            "config_source": classify_config_source(rel, snippet, cur_rid),
+                            "config_source": _resolved_cs(cur_rid, lineno, snippet),
                             "file": rel_posix,
                             "line": lineno,
                             "lines": [lineno],
@@ -1460,7 +1471,7 @@ def scan(
                             deduped[key]["confidence"] = confidence
                             deduped[key]["severity"] = cur_sev
                             deduped[key]["path_type"] = effective_path_type
-                            deduped[key]["config_source"] = classify_config_source(rel, snippet, cur_rid)
+                            deduped[key]["config_source"] = _resolved_cs(cur_rid, lineno, snippet)
                             deduped[key]["line"] = lineno
                             deduped[key]["snippet"] = snippet[:140]
                             deduped[key]["note"] = cur_note
@@ -1501,7 +1512,15 @@ def scan(
                         "severity": cur_sev,
                         "confidence": confidence,
                         "path_type": path_type,
-                        "config_source": classify_config_source(rel, snippet, ast_rid),
+                        "config_source": (
+                            py_config_sources[ast_lineno]
+                            if (
+                                ast_rid != "crypto-libs"
+                                and py_config_sources.get(ast_lineno) in ("config", "hardcoded")
+                                and not (ast_rid in _FIXED_ALG_KEYGEN_RULES and py_config_sources[ast_lineno] == "config")
+                            )
+                            else classify_config_source(rel, snippet, ast_rid)
+                        ),
                         "file": rel_posix,
                         "line": ast_lineno,
                         "lines": [ast_lineno],
@@ -1519,7 +1538,11 @@ def scan(
                     if _should_upgrade_finding(deduped[key], confidence, cur_sev):
                         deduped[key]["confidence"] = confidence
                         deduped[key]["severity"] = cur_sev
-                        deduped[key]["config_source"] = classify_config_source(rel, snippet, ast_rid)
+                        deduped[key]["config_source"] = (
+                            py_config_sources[ast_lineno]
+                            if ast_rid != "crypto-libs" and py_config_sources.get(ast_lineno) in ("config", "hardcoded")
+                            else classify_config_source(rel, snippet, ast_rid)
+                        )
                         deduped[key]["line"] = ast_lineno
                         deduped[key]["snippet"] = snippet[:140]
                         deduped[key]["note"] = cur_note
@@ -1845,6 +1868,7 @@ def main():
     output_mode.add_argument("--sarif", action="store_true", help="output SARIF 2.1.0 JSON instead of markdown")
     output_mode.add_argument("--cbom", action="store_true", help="output CycloneDX 1.6 CBOM JSON instead of markdown")
     output_mode.add_argument("--graph", action="store_true", help="output cryptographic dependency graph and risk scores")
+    output_mode.add_argument("--html", action="store_true", help="output standalone offline HTML report instead of markdown")
     ap.add_argument("--graph-format", choices=["json", "mermaid"], default="json",
                     help="format for --graph output (default: json)")
     ap.add_argument("--max-per-rule", type=int, default=None,
@@ -1860,6 +1884,7 @@ def main():
     ap.add_argument("--cbom-out", help="write CycloneDX 1.6 CBOM JSON to PATH in the same scan pass")
     ap.add_argument("--graph-out", help="write dependency graph JSON/Mermaid to PATH in the same scan pass")
     ap.add_argument("--sarif-out", help="write SARIF 2.1.0 JSON to PATH in the same scan pass")
+    ap.add_argument("--html-out", help="write standalone offline HTML report to PATH in the same scan pass")
     args = ap.parse_args()
 
     if args.max_per_rule is not None and args.max_per_rule <= 0:
@@ -1901,6 +1926,7 @@ def main():
     hit_snippets = {}
     want_cbom = bool(args.cbom or args.cbom_out)
     want_graph = bool(args.graph or args.graph_out)
+    want_html = bool(args.html or args.html_out)
     want_inventory = want_cbom or want_graph
     collected_lockfiles = [] if want_inventory else None
     python_edges = {} if want_graph else None
@@ -1955,11 +1981,21 @@ def main():
 
     scripts_dir = os.path.dirname(os.path.abspath(__file__))
     lockfile_deps = None
-    if want_inventory:
+    if want_inventory or want_html:
         if scripts_dir not in sys.path:
             sys.path.insert(0, scripts_dir)
+    if want_inventory:
         import cbom
         lockfile_deps = cbom.extract_lockfile_deps(root, SKIP_DIRS, lockfiles=collected_lockfiles)
+    html_output = None
+    if want_html:
+        import html_report
+        html_output = html_report.render_html(
+            findings, n, repo_root=root, skill_version=SKILL_VERSION,
+            pqcignore_hits=pqcignore_hits, is_repo_local=is_repo_local,
+            long_line_skips=long_line_skips, max_line_len=MAX_LINE_LEN,
+            skipped_counts=skipped_counts,
+        )
 
     if args.json_out:
         if not _write_out(args.json_out, json.dumps(_build_json_payload(), indent=2)):
@@ -1978,6 +2014,9 @@ def main():
             graph.render_mermaid(g_out) if args.graph_format == "mermaid" else json.dumps(g_out, indent=2),
         ):
             return 2
+    if args.html_out:
+        if not _write_out(args.html_out, html_output):
+            return 2
 
     if args.json:
         print(json.dumps(_build_json_payload(), indent=2))
@@ -1992,6 +2031,8 @@ def main():
             print(graph.render_mermaid(graph_data))
         else:
             print(json.dumps(graph_data, indent=2))
+    elif args.html:
+        print(html_output, end="")
     elif args.full:
         print(render_markdown(findings, n, args.max_per_rule, pqcignore_hits, is_repo_local, long_line_skips, skipped_counts))
     else:

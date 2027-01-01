@@ -1,8 +1,11 @@
+import contextlib
+import io
 import os
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCRIPTS_DIR = os.path.join(ROOT, "pqc-migration", "scripts")
@@ -12,7 +15,6 @@ if SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, SCRIPTS_DIR)
 
 import install_commands  # noqa: E402
-
 
 class TestInstallCommands(unittest.TestCase):
     def test_dry_run_all_agents(self):
@@ -181,7 +183,6 @@ class TestInstallCommands(unittest.TestCase):
             )
             self.assertEqual(r.returncode, 0, r.stderr)
 
-
     def test_selftest_passes_in_installed_skill_folder(self):
         with tempfile.TemporaryDirectory() as d:
             inst = subprocess.run(
@@ -198,7 +199,6 @@ class TestInstallCommands(unittest.TestCase):
             )
             self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
             self.assertIn("SKIP ", res.stdout)
-
 
     def test_dangling_symlink_dest_and_junction_blocked(self):
         with tempfile.TemporaryDirectory() as d:
@@ -249,6 +249,141 @@ class TestInstallCommands(unittest.TestCase):
                 rc = install_commands.install_for_agent("codex", d, use_global=False, dry_run=True, force=False)
                 self.assertEqual(rc, 2)
 
+    def _create_test_skill_source(self, root):
+        os.makedirs(os.path.join(root, "agents"))
+        os.makedirs(os.path.join(root, "references", ".pytest_cache"))
+        os.makedirs(os.path.join(root, "references", "__pycache__"))
+        os.makedirs(os.path.join(root, "references", "nested-test-dir"))
+        os.makedirs(os.path.join(root, "scripts", ".pytest_cache"))
+        os.makedirs(os.path.join(root, "scripts", "__pycache__"))
+
+        files = {
+            "SKILL.md": "test skill",
+            os.path.join("agents", "openai.yaml"): "test agent",
+            os.path.join("references", "keep.txt"): "keep",
+            os.path.join("references", ".DS_Store"): "skip",
+            os.path.join("references", "Thumbs.db"): "skip",
+            os.path.join("references", "ignored.pyc"): "skip",
+            os.path.join("references", ".pytest_cache", "cache.txt"): "skip",
+            os.path.join("references", "__pycache__", "cache.pyc"): "skip",
+            os.path.join("scripts", "keep.py"): "keep",
+            os.path.join("scripts", ".DS_Store"): "skip",
+            os.path.join("scripts", "Thumbs.db"): "skip",
+            os.path.join("scripts", "ignored.pyc"): "skip",
+            os.path.join("scripts", ".pytest_cache", "cache.txt"): "skip",
+            os.path.join("scripts", "__pycache__", "cache.pyc"): "skip",
+        }
+        for relative, content in files.items():
+            file_path = os.path.join(root, relative)
+            with open(file_path, "w", encoding="utf-8") as stream:
+                stream.write(content)
+
+    def test_skill_source_directories_reparse_points_rejected(self):
+        from unittest import mock
+
+        for folder in ("references", "scripts"):
+            with self.subTest(folder=folder), tempfile.TemporaryDirectory() as src:
+                self._create_test_skill_source(src)
+                source_dir = os.path.join(src, folder)
+                with tempfile.TemporaryDirectory() as dest:
+                    stderr = io.StringIO()
+                    with mock.patch.object(install_commands, "SKILL_ROOT", src):
+                        with mock.patch.object(
+                            install_commands,
+                            "_is_reparse_point",
+                            side_effect=lambda p, target=source_dir: (
+                                os.path.normcase(os.path.normpath(p))
+                                == os.path.normcase(os.path.normpath(target))
+                            ),
+                        ):
+                            with contextlib.redirect_stderr(stderr):
+                                rc = install_commands.install_for_agent(
+                                    "codex", dest, use_global=False,
+                                    dry_run=True, force=False
+                                )
+                    self.assertEqual(rc, 2)
+                    self.assertIn("refusing symlink source directory", stderr.getvalue())
+
+    def test_nested_skill_source_directory_reparse_point_rejected(self):
+        from unittest import mock
+
+        with tempfile.TemporaryDirectory() as src:
+            self._create_test_skill_source(src)
+            nested_dir = os.path.join(src, "references", "nested-test-dir")
+            with tempfile.TemporaryDirectory() as dest:
+                stderr = io.StringIO()
+                with mock.patch.object(install_commands, "SKILL_ROOT", src):
+                    with mock.patch.object(
+                        install_commands,
+                        "_is_reparse_point",
+                        side_effect=lambda p: (
+                            os.path.normcase(os.path.normpath(p))
+                            == os.path.normcase(os.path.normpath(nested_dir))
+                        ),
+                    ):
+                        with contextlib.redirect_stderr(stderr):
+                            rc = install_commands.install_for_agent(
+                                "codex", dest, use_global=False,
+                                dry_run=True, force=False
+                            )
+                self.assertEqual(rc, 2)
+                self.assertIn("refusing symlink source directory", stderr.getvalue())
+
+    def test_real_nested_directory_symlink_rejected(self):
+        with tempfile.TemporaryDirectory() as src:
+            self._create_test_skill_source(src)
+            target_dir = os.path.join(src, "references", "nested-test-dir")
+            link_dir = os.path.join(src, "references", "linked-test-dir")
+
+            try:
+                os.symlink(target_dir, link_dir, target_is_directory=True)
+            except (OSError, NotImplementedError) as exc:
+                self.skipTest(f"directory symlink creation unavailable: {exc}")
+
+            with tempfile.TemporaryDirectory() as dest:
+                stderr = io.StringIO()
+                with mock.patch.object(install_commands, "SKILL_ROOT", src):
+                    with contextlib.redirect_stderr(stderr):
+                        rc = install_commands.install_for_agent(
+                            "codex", dest, use_global=False,
+                            dry_run=True, force=False
+                        )
+
+                self.assertEqual(rc, 2)
+                self.assertIn("refusing symlink source directory", stderr.getvalue())
+
+    def test_os_and_cache_files_and_directories_skipped(self):
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as src:
+            self._create_test_skill_source(src)
+            with tempfile.TemporaryDirectory() as dest:
+                with mock.patch.object(install_commands, "SKILL_ROOT", src):
+                    rc = install_commands.install_for_agent(
+                        "codex", dest, use_global=False,
+                        dry_run=False, force=False
+                    )
+
+                self.assertEqual(rc, 0)
+                installed = os.path.join(
+                    dest, ".codex", "skills", "pqc-migration"
+                )
+                self.assertTrue(os.path.isfile(
+                    os.path.join(installed, "references", "keep.txt")
+                ))
+                self.assertTrue(os.path.isfile(
+                    os.path.join(installed, "scripts", "keep.py")
+                ))
+
+                for source_folder in ("references", "scripts"):
+                    for folder in (".pytest_cache", "__pycache__"):
+                        self.assertFalse(os.path.exists(
+                            os.path.join(installed, source_folder, folder)
+                        ))
+
+                    for filename in (".DS_Store", "Thumbs.db", "ignored.pyc"):
+                        self.assertFalse(os.path.exists(
+                            os.path.join(installed, source_folder, filename)
+                        ))
 
 if __name__ == "__main__":
     unittest.main()

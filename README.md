@@ -27,7 +27,7 @@
 
 Generic coding agents asked to audit a repo for PQC readiness often flag symmetric crypto (`HS256`, `AES-256`, `bcrypt`) as false alarms, mix up urgent confidentiality risks ("harvest now, decrypt later" in TLS key exchange or RSA-OAEP encryption) with short-lived auth (`RS256` JWTs), or **Overclaim** ("quantum-safe") when only key exchange is hybrid while certificates remain classical.
 
-`pqc-migration` separates findings into **Do now**, **Plan**, **Stay agile**, and **Ignore**, runs offline with Python 3.8+ stdlib only, and exports JSON, SARIF 2.1.0, CycloneDX 1.6 CBOM, and dependency graphs (JSON / Mermaid).
+`pqc-migration` separates findings into **Do now**, **Plan**, **Stay agile**, and **Ignore**, runs offline with Python 3.8+ stdlib only, and exports JSON, SARIF 2.1.0, CycloneDX 1.6 CBOM, dependency graphs (JSON / Mermaid), and self-contained offline HTML reports (`--html` / `--html-out`, no scripts or external assets).
 
 ---
 
@@ -94,7 +94,7 @@ python pqc-migration/scripts/check_tls.py https://your-host:443
 python pqc-migration/scripts/summarize_tls_logs.py access.log
 ```
 
-See [docs/index.md](docs/index.md) for `--full`, `--json`, `--sarif`, `--cbom`, `--graph --graph-format mermaid`, `--baseline`, `--write-baseline`, `--diff`, `--exclude`, `--ignore-file`, `--fail-on`, combinable `--*-out` flags, IPv6 bracketing, and `.pqcignore`.
+See [docs/index.md](docs/index.md) for `--full`, `--json`, `--sarif`, `--cbom`, `--graph --graph-format mermaid`, `--html`, `--html-out`, `--baseline`, `--write-baseline`, `--diff`, `--exclude`, `--ignore-file`, `--fail-on`, combinable `--*-out` flags, IPv6 bracketing, and `.pqcignore`.
 
 ---
 

@@ -18,8 +18,10 @@ from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-import scan_repo  # noqa: E402
+import cert_inspect  # noqa: E402
 import check_tls  # noqa: E402
+import scan_repo  # noqa: E402
+import summarize_tls_logs  # noqa: E402
 
 # (relative path, file content, rules that MUST appear, rules that must NOT appear)
 CASES = [
@@ -111,6 +113,7 @@ CASES = [
      set(), {"rsa-keygen", "rsa-encrypt", "ecc-keygen", "kex-ecdh"}),
     ("lock/requirements-dev.txt", 'ursa==1.0\n', set(), {"crypto-libs"}),
     ("node_modules/x/a.js", "algorithm: 'RS256'\n", set(), {"jwt-sig"}),
+    ("web/package.json", '{"dependencies": {"crypto-js": "4.2.0"}}\n', {"crypto-libs"}, set()),
 ]
 
 SAMPLE_NEW = ("Negotiated TLS1.3 group: X25519MLKEM768\nNew, TLSv1.3, Cipher is TLS_AES_256_GCM_SHA384\n"
@@ -741,6 +744,41 @@ def main():
         check("Issue #36: .NET ECDiffieHellman hits kex-ecdh (HIGH), not ecc-keygen",
               by_file_rule.get(("kex.cs", "kex-ecdh")) == "HIGH" and ("kex.cs", "ecc-keygen") not in by_file_rule,
               str(by_file_rule))
+
+        # The certificate inspector, the TLS log summarizer and the config_source
+        # hint are offline too, and the skill runs without them being exercised
+        # anywhere else.
+        check("cert_inspect: malformed DER is refused",
+              cert_inspect.parse_der_certificate(b"\x30\x02\x00\x00") is None)
+        check("cert_inspect: a PEM block that is not a certificate inspects to nothing",
+              cert_inspect.inspect_pem_certificates(
+                  "-----BEGIN CERTIFICATE-----\naGVsbG8=\n-----END CERTIFICATE-----\n") == [])
+
+        tls_lines = [
+            '203.0.113.7 - - "GET /private?token=abc HTTP/1.1" 200 curve=0x11ec',
+            '203.0.113.8 - - "GET /private?token=abc HTTP/1.1" 200 curve=X25519',
+            '203.0.113.9 - - "GET /private?token=abc HTTP/1.1" 200 curve=-',
+        ]
+        tls_summary = summarize_tls_logs.summarize_lines(tls_lines)
+        tls_md = summarize_tls_logs.render_markdown(tls_summary)
+        check("summarize_tls_logs: a hex-NID, a named group and '-' count once each",
+              tls_summary["total_connections"] == 3
+              and tls_summary["pq_hybrid"]["count"] == 1
+              and tls_summary["classical"]["count"] == 1
+              and tls_summary["unknown"]["count"] == 1,
+              str(tls_summary["groups"]))
+        check("summarize_tls_logs: the summary echoes no address and no request line",
+              "203.0.113" not in tls_md and "token=abc" not in tls_md)
+
+        cfg_sources = {}
+        for f in findings:
+            cfg_sources.setdefault(f["file"].replace("\\", "/"), []).append(f.get("config_source"))
+        check("config_source: a configuration file reads config",
+              cfg_sources.get("adv/nginx.conf") == ["config"], str(cfg_sources.get("adv/nginx.conf")))
+        check("config_source: a literal algorithm in code reads hardcoded",
+              cfg_sources.get("js/jwt.js") == ["hardcoded"], str(cfg_sources.get("js/jwt.js")))
+        check("config_source: a dependency manifest reads unknown",
+              cfg_sources.get("web/package.json") == ["unknown"], str(cfg_sources.get("web/package.json")))
 
         p_full = subprocess.run([sys.executable, scan_script, fix_dir, "--full"], capture_output=True, text=True)  # allowlist: selftest harness runs local CLI scripts and loopback fixtures
         check("Issue #38: --full shows all >8 hits without truncation",

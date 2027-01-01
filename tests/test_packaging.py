@@ -17,15 +17,20 @@ from pqc_migration_cli import cli
 
 class TestPackaging(unittest.TestCase):
     def test_versions_match(self):
-        pyproject = open(os.path.join(ROOT, "pyproject.toml"), encoding="utf-8").read()
+        with open(os.path.join(ROOT, "pyproject.toml"), encoding="utf-8") as fh:
+            pyproject = fh.read()
         m_toml = re.search(r'^version\s*=\s*"([^"]+)"', pyproject, re.M)
         self.assertIsNotNone(m_toml, "version missing in pyproject.toml")
 
-        skill_md = open(os.path.join(ROOT, "pqc-migration", "SKILL.md"), encoding="utf-8").read()
+        with open(os.path.join(ROOT, "pqc-migration", "SKILL.md"), encoding="utf-8") as fh:
+            skill_md = fh.read()
         m_skill = re.search(r">\s*Version:\s*`([^`]+)`", skill_md)
         self.assertIsNotNone(m_skill, "version missing in pqc-migration/SKILL.md")
 
-        scan_py = open(os.path.join(ROOT, "pqc-migration", "scripts", "scan_repo.py"), encoding="utf-8").read()
+        with open(
+            os.path.join(ROOT, "pqc-migration", "scripts", "scan_repo.py"), encoding="utf-8"
+        ) as fh:
+            scan_py = fh.read()
         m_scan = re.search(r'^SKILL_VERSION\s*=\s*"([^"]+)"', scan_py, re.M)
         self.assertIsNotNone(m_scan, "SKILL_VERSION missing in scan_repo.py")
 
