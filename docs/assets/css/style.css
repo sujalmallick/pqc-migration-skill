@@ -494,3 +494,44 @@ body {
     margin-top: 36px;
   }
 }
+
+
+/* Issue #454: mobile table scroll cues & rule-ID badge wrapping */
+.vp-doc table {
+  display: block;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(148, 163, 184, 0.65) transparent;
+  background-image:
+    linear-gradient(to right, var(--c-bg, #16181d), var(--c-bg, #16181d)),
+    linear-gradient(to right, rgba(148, 163, 184, 0.35), rgba(148, 163, 184, 0));
+  background-position: left center, right center;
+  background-repeat: no-repeat;
+  background-size: 16px 100%, 24px 100%;
+  background-attachment: local, scroll;
+}
+
+.vp-doc table::-webkit-scrollbar {
+  height: 6px;
+}
+
+.vp-doc table::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.65);
+  border-radius: 999px;
+}
+
+.vp-doc td code,
+.vp-doc th code {
+  white-space: nowrap;
+  word-break: normal;
+  overflow-wrap: normal;
+}
+
+@media (max-width: 640px) {
+  .vp-doc th,
+  .vp-doc td {
+    padding: 6px 8px;
+    font-size: 0.82rem;
+  }
+}
