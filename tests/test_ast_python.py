@@ -321,3 +321,31 @@ class TestAstPython(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+    def test_upgraded_keygen_ast_finding_keeps_guard_against_config_source(self):
+        """The upgrade path must apply the same _FIXED_ALG_KEYGEN_RULES guard as insert."""
+        src = (
+            "# rsa.generate_private_key example\n"
+            "from cryptography.hazmat.primitives.asymmetric import rsa as r\n"
+            "k = r.generate_private_key(public_exponent=65537, key_size=2048, algorithm=settings.KEY_ALG)\n"
+        )
+        ok, _, hits, _, cfg = ast_python.analyze_python_with_config(src)
+        self.assertTrue(ok)
+        self.assertIn(("rsa-keygen", 3, "cryptography.hazmat.primitives.asymmetric.rsa.generate_private_key"), hits)
+        self.assertEqual(cfg.get(3), "config")
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, "alias_cfg.py"), "w", encoding="utf-8") as fh:
+                fh.write(src)
+            proc = subprocess.run(
+                [sys.executable, SCAN_SCRIPT, d, "--json"],
+                capture_output=True, text=True, timeout=30,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            findings = [f for f in json.loads(proc.stdout)["findings"] if f["rule"] == "rsa-keygen"]
+            self.assertEqual(len(findings), 1)
+            # A config-looking AST line on a fixed-algorithm keygen call must not
+            # downgrade the finding's config_source to "config".
+            self.assertEqual(findings[0]["confidence"], "high")
+            self.assertEqual(findings[0]["line"], 3)
+            self.assertNotEqual(findings[0]["config_source"], "config")
+            self.assertEqual(findings[0]["config_source"], "hardcoded")
