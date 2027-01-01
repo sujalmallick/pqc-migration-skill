@@ -507,7 +507,7 @@ body {
   -webkit-overflow-scrolling: touch;
   scrollbar-width: thin;
   scrollbar-color: rgba(148, 163, 184, 0.65) transparent;
- background-image:
+  background-image:
     linear-gradient(to right, var(--c-bg, #16181d), var(--c-bg, #16181d)),
     linear-gradient(to left, var(--c-bg, #16181d), var(--c-bg, #16181d)),
     linear-gradient(to right, rgba(148, 163, 184, 0.35), rgba(148, 163, 184, 0)),
