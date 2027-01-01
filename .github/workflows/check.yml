@@ -148,3 +148,73 @@ jobs:
           fi
           python -c "import os, zipfile; z=zipfile.ZipFile('pqc-migration-claude-ai.skill','w',zipfile.ZIP_DEFLATED); txt=open('pqc-migration/SKILL.md',encoding='utf-8').read(); parts=txt.split('---\n',2); fm='\n'.join(l for l in parts[1].splitlines() if l.split(':',1)[0].strip() in {'name','description','license','allowed-tools','metadata','compatibility'}); z.writestr('pqc-migration/SKILL.md','---\n'+fm+'\n---\n'+parts[2]); [z.write(os.path.join(dp,fn), os.path.join(dp,fn).replace('\\\\','/')) for sub in ('references','scripts') for dp,_,fns in os.walk(os.path.join('pqc-migration',sub)) for fn in fns if not fn.endswith('.pyc')]; z.close()"
           python tools/check.py --ci
+
+  check-openssl35:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Decide whether OpenSSL 3.5 live TLS tests must run
+        id: filter
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" != "pull_request" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          BASE="origin/${{ github.base_ref }}"
+          if git diff --name-only "$BASE...HEAD" | grep -Eq '^(pqc-migration/scripts/(check_tls|selftest)\.py|\.github/workflows/check\.yml)$'; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            echo "No TLS/selftest/workflow changes; skipping OpenSSL 3.5 build on this PR."
+          fi
+
+      - name: Set up Python 3.12
+        if: steps.filter.outputs.run == 'true'
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Build and verify OpenSSL 3.5.10 (SHA-256 checked)
+        if: steps.filter.outputs.run == 'true'
+        shell: bash
+        env:
+          OPENSSL_VERSION: "3.5.10"
+          OPENSSL_SHA256: "809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03"
+          OPENSSL_PREFIX: "/opt/openssl-3.5.10"
+        run: |
+          set -euo pipefail
+          TARBALL="openssl-${OPENSSL_VERSION}.tar.gz"
+          URL="https://github.com/openssl/openssl/releases/download/openssl-${OPENSSL_VERSION}/${TARBALL}"
+          TMP=$(mktemp -d)
+          trap 'rm -rf "$TMP"' EXIT
+          curl -fsSL "$URL" -o "$TMP/$TARBALL"
+          echo "${OPENSSL_SHA256}  $TMP/$TARBALL" | sha256sum --check -
+          tar -xzf "$TMP/$TARBALL" -C "$TMP"
+          (
+            cd "$TMP/openssl-${OPENSSL_VERSION}"
+            ./config --prefix="$OPENSSL_PREFIX" --openssldir="$OPENSSL_PREFIX/ssl" shared no-docs > /dev/null
+            make -j"$(nproc)" > /dev/null
+            sudo make install_sw install_ssldirs > /dev/null
+          )
+          echo "$OPENSSL_PREFIX/bin" >> "$GITHUB_PATH"
+          echo "LD_LIBRARY_PATH=$OPENSSL_PREFIX/lib64:$OPENSSL_PREFIX/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" >> "$GITHUB_ENV"
+          "$OPENSSL_PREFIX/bin/openssl" version | grep -q "^OpenSSL 3\.5\."
+
+      - name: Run live OpenSSL 3.5 PQ TLS selftest (fail if skipped)
+        if: steps.filter.outputs.run == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          OUT=$(mktemp)
+          trap 'rm -f "$OUT"' EXIT
+          openssl version
+          python pqc-migration/scripts/selftest.py | tee "$OUT"
+          if grep -q "SKIP live s_server PQ handshake tests" "$OUT"; then
+            echo "ERROR: OpenSSL 3.5 live s_server PQ handshake tests were unexpectedly skipped."
+            exit 1
+          fi

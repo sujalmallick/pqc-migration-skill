@@ -147,6 +147,10 @@ pqc-scan . --sarif
 pqc-scan . --cbom
 pqc-scan . --graph --graph-format mermaid
 
+# Smaller graph: only matching findings, plus the imports and libraries of their files.
+# Libraries of files without a matching finding are left out, also with --graph-min-risk 0.
+pqc-scan . --graph --graph-format mermaid --graph-bucket "DO NOW,PLAN LATER" --graph-min-risk 60
+
 # Combine multiple file outputs in one scan pass
 pqc-scan . --json-out out/pqc.json --cbom-out out/cbom.json --graph-out out/graph.mmd --sarif-out out/pqc.sarif
 ```

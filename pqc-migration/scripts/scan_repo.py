@@ -31,6 +31,7 @@ SKIP_FILES = {
     "go.sum", "Cargo.lock", "composer.lock", "Gemfile.lock", "uv.lock",
     "pqc-report-full.md",
     "bun.lock", "Podfile.lock", "Package.resolved", "pubspec.lock", "mix.lock",
+    "packages.lock.json", "gradle.lockfile",
 }
 MAX_BYTES = 1_000_000
 MAX_LINE_LEN = 2000
@@ -95,13 +96,14 @@ RULES = [
 
     # ---- Key generation (RSA / ECC / DSA) ----
     ("rsa-keygen", "key-generation", "MEDIUM",
-     r"(rsa\.generate_private_key|RSA\.generate|rsa\.GenerateKey|pki\.GenerateRSAPrivateKey\s*\(|generateKeyPair(Sync)?\(\s*[\"']rsa|KeyPairGenerator\.getInstance\(\s*[\"']RSA|openssl\s+genrsa|openssl\s+genpkey[^\n]*?-algorithm\s+(?i:RSA)\b|-newkey\s+rsa|rsa:\d{3,4}|ssh-keygen[^\n]*-t\s+rsa|NodeRSA|node-rsa|RSA_generate_key|RSACryptoServiceProvider|RSA\.Create|openssl_pkey_new|OpenSSL::PKey::RSA|RsaPrivateKey::new|RsaKeyPairGenerator)",
+     r"(rsa\.generate_private_key|RSA\.generate|rsa\.GenerateKey|pki\.GenerateRSAPrivateKey\s*\(|generateKeyPair(Sync)?\(\s*[\"']rsa|KeyPairGenerator\.getInstance\(\s*[\"']RSA"
+     r"|openssl\s+genrsa|openssl\s+genpkey[^\n]*?-algorithm\s+(?i:RSA)\b|-newkey\s+rsa|rsa:\d{3,4}|ssh-keygen[^\n]*-t\s+rsa|NodeRSA|node-rsa|RSA_generate_key|RSACryptoServiceProvider|RSA\.Create|openssl_pkey_new|OpenSSL::PKey::RSA|RsaPrivateKey::new|RsaKeyPairGenerator|Rsa::generate\s*\(|openssl::rsa::Rsa::generate)",
      "RSA key generation. NIST (Dec 30, 2026): deprecated after Dec 31, 2028; disallowed after Dec 31, 2032. Plan ML-KEM / ML-DSA migration.", None),
     ("ecc-keygen", "key-generation", "MEDIUM",
      r"(\bCrypto(?:dome)?\.PublicKey\.ECC\b|\bfrom\s+Crypto(?:dome)?\.PublicKey\s+import\s+ECC\b|"
      r"ec\.generate_private_key|ecdsa\.GenerateKey|pki\.GenerateECPrivateKey\s*\(|elliptic\.P(224|256|384|521)|KeyPairGenerator\.getInstance\(\s*[\"'](?:EC|Ed25519|Ed448|EdDSA)|"
      r"\bECGenParameterSpec\b|ed25519\.GenerateKey|Ed25519PrivateKey|generateKeyPair(Sync)?\(\s*[\"'](ec|ed25519)|openssl\s+ecparam|openssl\s+genpkey[^\n]*?-algorithm\s+(?i:EC|ED25519|X25519)\b|OpenSSL::PKey::EC\.(?:generate|new)\s*\(|ECDsa\.Create|"
-     r"(?:p256|p384|k256)::|SigningKey::random|ssh-keygen[^\n]*-t\s+(ecdsa|ed25519)|\bSecKeyCreateRandomKey\b|(?:P256|P384|P521|Curve25519)\.Signing\.PrivateKey\b|\b(?:SECP224R1|SECP256K1|secp224r1|secp256k1)\b)",
+     r"(?:p256|p384|k256)::|SigningKey::random|EcKey::generate\s*\(|openssl::ec::EcKey::generate|ssh-keygen[^\n]*-t\s+(ecdsa|ed25519)|\bSecKeyCreateRandomKey\b|(?:P256|P384|P521|Curve25519)\.Signing\.PrivateKey\b|\b(?:SECP224R1|SECP256K1|secp224r1|secp256k1)\b)",
      "Elliptic-curve key generation. NIST (Dec 30, 2026): curves <384 bits (P-256, P-224, Ed25519, secp256k1) are deprecated NOW and disallowed after Dec 31, 2027; P-384/P-521 remain interim through 2028.", None),
     ("dsa-keygen", "key-generation", "HIGH",
      r"(?:\bdsa\s*\.\s*generate_(?:private_key|parameters)\s*\("
@@ -261,7 +263,8 @@ _RULE_KEYWORDS = {
     "ecc-keygen": ("ecc", "ec.generate_private_key", "ecdsa", "elliptic.p", "keypairgenerator",
                    "ecgenparameterspec", "ed25519", "generatekeypair", "openssl", "pkey::ec",
                    "p256::", "p384::", "k256::", "signingkey::random", "ssh-keygen", "pki.generateecprivatekey",
-                   "seckeycreaterandomkey", "signing.privatekey", "secp224r1", "secp256k1"),
+                   "seckeycreaterandomkey", "signing.privatekey", "secp224r1", "secp256k1",
+                   "eckey::generate", "openssl::ec::eckey"),
     "dsa-keygen": ("dsa", "keypairgenerator", "generatekeypair", "openssl"),
     "dsa-sign": ("ssh-dss", "withdsa", "dsawithsha", "dsa.sign", "dsa.verify", "openssl"),
     "jwt-sig": ("rs256", "rs384", "rs512", "ps256", "ps384", "ps512", "es256", "es384", "es512", "eddsa",
@@ -1871,6 +1874,12 @@ def main():
     output_mode.add_argument("--html", action="store_true", help="output standalone offline HTML report instead of markdown")
     ap.add_argument("--graph-format", choices=["json", "mermaid"], default="json",
                     help="format for --graph output (default: json)")
+    ap.add_argument("--graph-bucket", action="append", metavar="BUCKET",
+                    help="keep only graph findings in this bucket: DO NOW, PLAN LATER, KEEP FLEXIBLE, SKIPPED "
+                         "(repeatable or comma-separated)")
+    ap.add_argument("--graph-min-risk", type=int, metavar="0-100",
+                    help="keep only graph findings with at least this risk score "
+                         "(0 keeps every finding, but still drops libraries of files without findings)")
     ap.add_argument("--max-per-rule", type=int, default=None,
                     help="cap hits shown per rule in --full markdown (default: unlimited)")
     ap.add_argument("--exclude", action="append", default=[], help="glob to skip (repeatable)")
@@ -1893,6 +1902,21 @@ def main():
         ap.error("--max-per-rule requires --full")
     if args.baseline and args.write_baseline:
         ap.error("--baseline and --write-baseline cannot be used together")
+    scripts_dir = os.path.dirname(os.path.abspath(__file__))
+    graph_buckets = None
+    if args.graph_bucket is not None or args.graph_min_risk is not None:
+        if not (args.graph or args.graph_out):
+            ap.error("--graph-bucket and --graph-min-risk require --graph or --graph-out")
+        if args.graph_min_risk is not None and not 0 <= args.graph_min_risk <= 100:
+            ap.error("--graph-min-risk must be between 0 and 100")
+        if args.graph_bucket is not None:
+            if scripts_dir not in sys.path:
+                sys.path.insert(0, scripts_dir)
+            from graph import parse_buckets
+            try:
+                graph_buckets = parse_buckets(args.graph_bucket)
+            except ValueError as exc:
+                ap.error(f"--graph-bucket: {exc}")
 
     root = os.path.abspath(args.repo)
     if not os.path.isdir(root):
@@ -1979,7 +2003,6 @@ def main():
             return False
         return True
 
-    scripts_dir = os.path.dirname(os.path.abspath(__file__))
     lockfile_deps = None
     if want_inventory or want_html:
         if scripts_dir not in sys.path:
@@ -2008,7 +2031,10 @@ def main():
             return 2
     if args.graph_out:
         import graph
-        g_out = graph.build_graph(findings, root, n, skill_version=SKILL_VERSION, lockfile_deps=lockfile_deps, python_edges=python_edges)
+        g_out = graph.build_graph(
+            findings, root, n, skill_version=SKILL_VERSION, lockfile_deps=lockfile_deps, python_edges=python_edges,
+            buckets=graph_buckets, min_risk=args.graph_min_risk,
+        )
         if not _write_out(
             args.graph_out,
             graph.render_mermaid(g_out) if args.graph_format == "mermaid" else json.dumps(g_out, indent=2),
@@ -2026,7 +2052,10 @@ def main():
         print(json.dumps(cbom.build_cbom(findings, root, n, skill_version=SKILL_VERSION, lockfile_deps=lockfile_deps), indent=2))
     elif args.graph:
         import graph
-        graph_data = graph.build_graph(findings, root, n, skill_version=SKILL_VERSION, lockfile_deps=lockfile_deps, python_edges=python_edges)
+        graph_data = graph.build_graph(
+            findings, root, n, skill_version=SKILL_VERSION, lockfile_deps=lockfile_deps, python_edges=python_edges,
+            buckets=graph_buckets, min_risk=args.graph_min_risk,
+        )
         if args.graph_format == "mermaid":
             print(graph.render_mermaid(graph_data))
         else:

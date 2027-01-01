@@ -12,6 +12,24 @@ _BASE_SCORE = {"HIGH": 70, "MEDIUM": 45, "LOW": 25, "INFO": 10}
 _EXPOSURE_BONUS = {"external": 20, "application": 10, "non_prod": -20}
 _CONF_BONUS = {"high": 10, "medium": 0, "low": -15}
 
+VALID_BUCKETS = ("DO NOW", "PLAN LATER", "KEEP FLEXIBLE", "SKIPPED")
+
+
+def parse_buckets(values):
+    """Return the set of bucket names in one string or an iterable of strings.
+
+    Names are case-insensitive and can be comma-separated. Raises ValueError for an unknown or missing name.
+    """
+    if isinstance(values, str):
+        values = [values]
+    names = [part.strip().upper() for value in values for part in value.split(",")]
+    for name in names:
+        if name not in VALID_BUCKETS:
+            raise ValueError(f"unknown bucket {name!r} (choose from: {', '.join(VALID_BUCKETS)})")
+    if not names:
+        raise ValueError(f"no bucket given (choose from: {', '.join(VALID_BUCKETS)})")
+    return set(names)
+
 
 def score_finding(finding):
     """Compute contextual risk metadata (exposure, urgency, bucket, risk_score) for a finding."""
@@ -144,6 +162,27 @@ def _collect_python_edges(repo_root, findings, skip_dirs, python_edges=None, all
     return edges
 
 
+def _filter_graph(nodes, edges, buckets=None, min_risk=None):
+    """Keep matching findings plus the imports and libraries of the files they are in."""
+    def matches(e):
+        return (
+            e["relation"] == "uses"
+            and (buckets is None or e["bucket"] in buckets)
+            and (min_risk is None or e["risk_score"] >= min_risk)
+        )
+
+    pairs = {(e["from"], e["to"]) for e in edges if matches(e)}
+    files = {src for src, _ in pairs}
+    kept = [
+        e for e in edges
+        if matches(e)
+        or (e["relation"] == "imports_crypto" and (e["from"], e["to"]) in pairs)
+        or (e["relation"] == "depends_on" and e["from"] in files)
+    ]
+    linked = {e["from"] for e in kept} | {e["to"] for e in kept}
+    return {k: v for k, v in nodes.items() if k in linked}, kept
+
+
 def build_graph(
     findings,
     repo_root,
@@ -153,8 +192,23 @@ def build_graph(
     lockfile_deps=None,
     python_edges=None,
     allowed_files=None,
+    buckets=None,
+    min_risk=None,
 ):
-    """Build deterministic cryptographic dependency graph and contextual risk summary."""
+    """Build deterministic cryptographic dependency graph and contextual risk summary.
+
+    `buckets` (names from VALID_BUCKETS) and `min_risk` (0-100) limit the graph to matching
+    findings and what is connected to them; invalid values raise ValueError. With both None the
+    graph is unfiltered. `min_risk=0` keeps every finding but is still a filter, so libraries of
+    files without findings are left out.
+    """
+    if buckets is not None:
+        buckets = parse_buckets(buckets)
+    if min_risk is not None and (
+        isinstance(min_risk, bool) or not isinstance(min_risk, int) or not 0 <= min_risk <= 100
+    ):
+        raise ValueError(f"min_risk must be an integer between 0 and 100, got {min_risk!r}")
+
     allowed_set = None if allowed_files is None else {p.replace("\\", "/") for p in allowed_files}
 
     nodes = {}
@@ -234,10 +288,13 @@ def build_graph(
             nodes[py_e["to"]] = {"id": py_e["to"], "kind": "crypto_rule", "label": py_e["to"][5:]}
         edges.append(py_e)
 
+    if buckets is not None or min_risk is not None:
+        nodes, edges = _filter_graph(nodes, edges, buckets, min_risk)
+
     edges.sort(key=lambda e: (e["from"], e["relation"], e["to"], e.get("line", 0), e.get("module", ""), e.get("symbol", ""), e.get("pqc_status", "")))
     node_list = [nodes[k] for k in sorted(nodes)]
 
-    bucket_counts = {"DO NOW": 0, "PLAN LATER": 0, "KEEP FLEXIBLE": 0, "SKIPPED": 0}
+    bucket_counts = {name: 0 for name in VALID_BUCKETS}
     for e in edges:
         if e["relation"] == "uses":
             bucket_counts[e["bucket"]] = bucket_counts.get(e["bucket"], 0) + 1

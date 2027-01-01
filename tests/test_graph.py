@@ -430,5 +430,228 @@ class TestGraphAndRisk(unittest.TestCase):
             self.assertEqual(scored["bucket"], "DO NOW", rule)
 
 
+class TestGraphFilters(unittest.TestCase):
+    """Issue #448: --graph-bucket and --graph-min-risk."""
+
+    FINDINGS = [
+        # DO NOW (100), in a file that also has a library in DEPS
+        {"rule": "kex-ecdh", "category": "key-exchange", "severity": "HIGH",
+         "confidence": "high", "path_type": "infra", "file": "go.mod", "line": 2},
+        # KEEP FLEXIBLE (65)
+        {"rule": "jwt-sig", "category": "signature", "severity": "MEDIUM",
+         "confidence": "high", "path_type": "src", "file": "app.py", "line": 1},
+        # PLAN LATER (90)
+        {"rule": "rsa-keygen", "category": "key-generation", "severity": "HIGH",
+         "confidence": "high", "path_type": "src", "file": "app.py", "line": 3},
+        # SKIPPED (0)
+        {"rule": "rsa-keygen", "category": "key-generation", "severity": "INFO",
+         "confidence": "low", "path_type": "tests", "file": "tests/test_rsa.py", "line": 3},
+    ]
+    DEPS = [
+        {"lockfile": "go.mod", "ecosystem": "golang", "name": "golang.org/x/crypto",
+         "version": "v0.32.0", "pqc_status": "check_version"},
+        {"lockfile": "web/package-lock.json", "ecosystem": "npm", "name": "jsonwebtoken",
+         "version": "9.0.2", "pqc_status": "classical_only"},
+    ]
+    PY_EDGES = {
+        "app.py": [("cryptography", "rsa", "rsa-keygen", 1), ("jwt", "encode", "jwt-sig", 2)],
+        "tests/test_rsa.py": [("cryptography", "rsa", "rsa-keygen", 1)],
+    }
+
+    def build(self, **filters):
+        return graph.build_graph(
+            self.FINDINGS, ROOT, 4, lockfile_deps=self.DEPS, python_edges=self.PY_EDGES, **filters
+        )
+
+    def edge_set(self, g):
+        return {(e["from"], e["relation"], e["to"]) for e in g["edges"]}
+
+    def assert_consistent(self, g):
+        """Every node is used by an edge, every edge has its nodes, and the summary matches."""
+        linked = {e["from"] for e in g["edges"]} | {e["to"] for e in g["edges"]}
+        self.assertEqual({n["id"] for n in g["nodes"]}, linked)
+        self.assertEqual(g["summary"]["nodes"], len(g["nodes"]))
+        self.assertEqual(g["summary"]["edges"], len(g["edges"]))
+        uses = [e for e in g["edges"] if e["relation"] == "uses"]
+        self.assertEqual(sum(g["summary"]["buckets"].values()), len(uses))
+
+    def test_no_filters_keeps_everything(self):
+        g = self.build()
+        self.assertEqual(g, self.build(buckets=None, min_risk=None))
+        self.assertEqual(g["summary"], {
+            "nodes": 9,
+            "edges": 9,
+            "buckets": {"DO NOW": 1, "PLAN LATER": 1, "KEEP FLEXIBLE": 1, "SKIPPED": 1},
+        })
+        self.assertIn("file:web/package-lock.json", {n["id"] for n in g["nodes"]})
+
+    def test_bucket_keeps_matching_findings_and_their_libraries(self):
+        g = self.build(buckets={"DO NOW"})
+        self.assertEqual(self.edge_set(g), {
+            ("file:go.mod", "uses", "rule:kex-ecdh"),
+            ("file:go.mod", "depends_on", "lib:golang:golang.org/x/crypto@v0.32.0"),
+        })
+        self.assertEqual(g["summary"]["buckets"],
+                         {"DO NOW": 1, "PLAN LATER": 0, "KEEP FLEXIBLE": 0, "SKIPPED": 0})
+        self.assert_consistent(g)
+
+    def test_bucket_drops_other_rules_and_imports_of_the_same_file(self):
+        g = self.build(buckets={"PLAN LATER"})
+        self.assertEqual(self.edge_set(g), {
+            ("file:app.py", "uses", "rule:rsa-keygen"),
+            ("file:app.py", "imports_crypto", "rule:rsa-keygen"),
+        })
+        self.assert_consistent(g)
+
+    def test_min_risk_boundaries(self):
+        for min_risk, expected in ((65, 3), (66, 2), (90, 2), (91, 1), (100, 1)):
+            with self.subTest(min_risk=min_risk):
+                g = self.build(min_risk=min_risk)
+                uses = [e for e in g["edges"] if e["relation"] == "uses"]
+                self.assertEqual(len(uses), expected)
+                self.assertTrue(all(e["risk_score"] >= min_risk for e in uses))
+                self.assert_consistent(g)
+
+    def test_min_risk_zero_keeps_findings_but_drops_unconnected_libraries(self):
+        full, g = self.build(), self.build(min_risk=0)
+        self.assertEqual(g["summary"]["buckets"], full["summary"]["buckets"])
+        # web/package-lock.json has a library but no finding, so only the unfiltered graph has it.
+        self.assertEqual(self.edge_set(full) - self.edge_set(g), {
+            ("file:web/package-lock.json", "depends_on", "lib:npm:jsonwebtoken@9.0.2"),
+        })
+        self.assertEqual({n["id"] for n in full["nodes"]} - {n["id"] for n in g["nodes"]},
+                         {"file:web/package-lock.json", "lib:npm:jsonwebtoken@9.0.2"})
+        self.assertLessEqual(self.edge_set(g), self.edge_set(full))
+        self.assert_consistent(g)
+
+    def test_build_graph_accepts_any_iterable_of_bucket_names(self):
+        expected = self.build(buckets={"DO NOW", "PLAN LATER"})
+        self.assertEqual(expected["summary"]["buckets"]["PLAN LATER"], 1)
+        for label, buckets in (
+            ("generator", (b for b in ["DO NOW", "PLAN LATER"])),
+            ("lowercase", ["do now", "plan later"]),
+            ("one string", "DO NOW,PLAN LATER"),
+        ):
+            with self.subTest(label):
+                self.assertEqual(self.build(buckets=buckets), expected)
+
+    def test_build_graph_rejects_invalid_filters(self):
+        for filters in (
+            {"buckets": ["NOPE"]}, {"buckets": [""]}, {"buckets": []},
+            {"min_risk": -1}, {"min_risk": 101}, {"min_risk": 150}, {"min_risk": 65.5},
+            {"min_risk": True}, {"min_risk": False}, {"min_risk": "50"},
+        ):
+            with self.subTest(filters=filters):
+                with self.assertRaises(ValueError):
+                    self.build(**filters)
+
+    def test_combined_filters_and_empty_result(self):
+        g = self.build(buckets={"DO NOW", "KEEP FLEXIBLE"}, min_risk=70)
+        self.assertEqual({e["to"] for e in g["edges"] if e["relation"] == "uses"}, {"rule:kex-ecdh"})
+
+        empty = self.build(buckets={"SKIPPED"}, min_risk=50)
+        self.assertEqual((empty["nodes"], empty["edges"]), ([], []))
+        self.assertEqual(empty["files_scanned"], 4)
+        self.assert_consistent(empty)
+        self.assertEqual(graph.render_mermaid(empty), "flowchart LR")
+
+    def test_parse_buckets(self):
+        self.assertEqual(graph.parse_buckets(["do now, Plan Later", "SKIPPED"]),
+                         {"DO NOW", "PLAN LATER", "SKIPPED"})
+        for bad in ("NOPE", "", "DO NOW,", "DO_NOW"):
+            with self.subTest(bad=bad):
+                with self.assertRaises(ValueError):
+                    graph.parse_buckets([bad])
+
+    def run_cli(self, *args):
+        return subprocess.run(
+            [sys.executable, SCAN_SCRIPT, SAMPLE_REPO, *args],
+            capture_output=True, text=True, encoding="utf-8", timeout=30,
+        )
+
+    def test_cli_filters_json_mermaid_and_graph_out(self):
+        full = json.loads(self.run_cli("--graph").stdout)
+        repeated = self.run_cli("--graph", "--graph-bucket", "DO NOW", "--graph-bucket", "keep flexible")
+        combined = self.run_cli("--graph", "--graph-bucket", "do now,KEEP FLEXIBLE")
+        self.assertEqual(repeated.returncode, 0, repeated.stderr)
+        self.assertEqual(repeated.stdout, combined.stdout)
+        g = json.loads(repeated.stdout)
+        self.assertTrue(g["edges"])
+        self.assertLess(len(g["edges"]), len(full["edges"]))
+        self.assertLessEqual({e["bucket"] for e in g["edges"] if e["relation"] == "uses"},
+                             {"DO NOW", "KEEP FLEXIBLE"})
+
+        mermaid = self.run_cli("--graph", "--graph-format", "mermaid", "--graph-bucket", "DO NOW")
+        self.assertEqual(mermaid.returncode, 0, mermaid.stderr)
+        self.assertIn("DO NOW", mermaid.stdout)
+        self.assertNotIn("SKIPPED", mermaid.stdout)
+
+        with tempfile.TemporaryDirectory() as d:
+            out = os.path.join(d, "graph.json")
+            r = self.run_cli("--graph", "--graph-out", out, "--graph-min-risk", "90")
+            self.assertEqual(r.returncode, 0, r.stderr)
+            with open(out, encoding="utf-8") as fh:
+                self.assertEqual(json.load(fh), json.loads(r.stdout))
+
+    def test_cli_graph_out_mermaid_without_graph(self):
+        with tempfile.TemporaryDirectory() as d:
+            out = os.path.join(d, "out.mmd")
+            r = self.run_cli("--graph-out", out, "--graph-format", "mermaid", "--graph-bucket", "DO NOW")
+            self.assertEqual(r.returncode, 0, r.stderr)
+            with open(out, encoding="utf-8") as fh:
+                written = fh.read()
+        direct = self.run_cli("--graph", "--graph-format", "mermaid", "--graph-bucket", "DO NOW")
+        self.assertEqual(written.strip(), direct.stdout.strip())
+        self.assertTrue(written.startswith("flowchart LR"))
+        self.assertIn("DO NOW", written)
+        self.assertNotIn("SKIPPED", written)
+
+    def test_cli_min_risk_accepts_0_and_100(self):
+        full = json.loads(self.run_cli("--graph").stdout)
+        for min_risk in (0, 100):
+            with self.subTest(min_risk=min_risk):
+                r = self.run_cli("--graph", "--graph-min-risk", str(min_risk))
+                self.assertEqual(r.returncode, 0, r.stderr)
+                g = json.loads(r.stdout)
+                uses = [e for e in g["edges"] if e["relation"] == "uses"]
+                self.assertEqual(uses, [e for e in full["edges"]
+                                        if e["relation"] == "uses" and e["risk_score"] >= min_risk])
+                self.assertTrue(uses)
+                self.assert_consistent(g)
+
+    def test_bucket_filter_when_scripts_dir_is_not_on_path(self):
+        code = (
+            "import sys\n"
+            "sys.path.insert(0, sys.argv[1])\n"
+            "import scan_repo\n"
+            "sys.path.remove(sys.argv[1])\n"
+            "sys.argv = ['scan_repo.py', sys.argv[2], '--graph', '--graph-bucket', 'DO NOW']\n"
+            "sys.exit(scan_repo.main())\n"
+        )
+        r = subprocess.run(
+            [sys.executable, "-c", code, SCRIPTS_DIR, SAMPLE_REPO],
+            capture_output=True, text=True, encoding="utf-8", timeout=30,
+        )
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(r.stdout, self.run_cli("--graph", "--graph-bucket", "DO NOW").stdout)
+
+    def test_cli_rejects_invalid_filters(self):
+        for args, message in (
+            (("--graph", "--graph-bucket", "NOPE"), "unknown bucket"),
+            (("--graph", "--graph-bucket", "DO NOW,"), "unknown bucket"),
+            (("--graph", "--graph-bucket", ""), "unknown bucket"),
+            (("--graph", "--graph-min-risk", "-1"), "between 0 and 100"),
+            (("--graph", "--graph-min-risk", "101"), "between 0 and 100"),
+            (("--graph", "--graph-min-risk", "high"), "invalid int value"),
+            (("--graph-bucket", "DO NOW"), "require --graph"),
+            (("--json", "--graph-min-risk", "50"), "require --graph"),
+        ):
+            with self.subTest(args=args):
+                r = self.run_cli(*args)
+                self.assertEqual(r.returncode, 2)
+                self.assertEqual(r.stdout, "")
+                self.assertIn(message, r.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -229,6 +229,7 @@ jobs:
 
               linked_nums = parse_linked_issues(pr.get("body") or "")
               wocs_issues = []
+              bench_issues = []
               issue_levels = set()
               mismatch_warnings = []
 
@@ -240,6 +241,8 @@ jobs:
                   if not item or "pull_request" in item or item.get("state") != "open":
                       continue
                   i_labels = {lbl.get("name", "") for lbl in item.get("labels", []) if lbl.get("name")}
+                  if "needs-maintainer-benchmark" in i_labels:
+                      bench_issues.append(num)
                   if WOCS_LABEL in i_labels:
                       wocs_issues.append(num)
                       issue_levels.update(lbl for lbl in i_labels if lbl in LEVEL_LABELS)
@@ -250,6 +253,14 @@ jobs:
                           holders = ", ".join(f"@{a}" for a in assignees)
                           mismatch_warnings.append(f"Issue #{num} is assigned to {holders}, not @{author}.")
 
+              bench_warnings = []
+              if bench_issues and "benchmark-verified" not in pr_labels:
+                  b_refs = ", ".join(f"#{n}" for n in bench_issues)
+                  bench_warnings.append(
+                      f"Benchmark required for {b_refs} (`needs-maintainer-benchmark`): "
+                      "run `benchmarks/run_scanner_bench.py` and add label `benchmark-verified` before merging."
+                  )
+
               typo_labels = find_typo_labels(pr_labels)
               is_wocs_pr = (WOCS_LABEL in pr_labels) or bool(wocs_issues) or bool(typo_labels)
               if not is_wocs_pr:
@@ -258,7 +269,7 @@ jobs:
               verified = is_wocs_verified(author)
               if not verified:
                   refs = ", ".join(f"#{n}" for n in wocs_issues) if wocs_issues else "this PR"
-                  extra = "".join(f"\n- Note: {w}" for w in mismatch_warnings)
+                  extra = "".join(f"\n- Note: {w}" for w in mismatch_warnings + bench_warnings)
                   lines = [
                       MARKER,
                       "### 👋 Quick WOCS Check",
@@ -302,8 +313,10 @@ jobs:
                   notes.append(f"- Multiple difficulty labels present ({many}). Keep **only one** before merging.")
               for warn in mismatch_warnings:
                   notes.append(f"- Assignee note: {warn}")
+              for warn in bench_warnings:
+                  notes.append(f"- Benchmark note: {warn}")
 
-              has_problem = bool(typo_labels or len(current_levels) != 1 or mismatch_warnings)
+              has_problem = bool(typo_labels or len(current_levels) != 1 or mismatch_warnings or bench_warnings)
               header = "### ⚠️ WOCS PR Check — Action Needed" if has_problem else "### ✅ WOCS PR Check — Ready"
               level_display = ", ".join(f"`{lbl}`" for lbl in current_levels) if current_levels else "*(missing)*"
               refs = ", ".join(f"#{n}" for n in wocs_issues) if wocs_issues else "manual label"

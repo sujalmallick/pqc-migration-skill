@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- **Dependency graph filters (`graph.py`, `scan_repo.py`) (`#448`)**:
+  - Add `--graph-bucket` (repeatable or comma-separated) and `--graph-min-risk <0-100>` to limit `--graph` / `--graph-out` to matching findings plus the imports and libraries of their files. Unknown buckets and out-of-range scores exit with code 2; output without these flags is unchanged.
 - **Cross-line Python `config_source` tracking (`ast_python.py`, `scan_repo.py`)**:
   - Add `analyze_python_with_config()` to track per-scope variable origin (`config` | `hardcoded` | `unknown`) across assignments, branches (conflicting branches stay `unknown`), `os.getenv`/`config`/`settings` lookups, and algorithm-parameterized calls (keeping fixed-algorithm keygen calls `hardcoded` and preserving sibling-function isolation and `analyze_python()`'s 4-tuple API).
 - **Offline TLS negotiated-group log summarizer (`summarize_tls_logs.py`, `cli.py`, `pyproject.toml`)**:

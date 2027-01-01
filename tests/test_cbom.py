@@ -615,6 +615,331 @@ class TestCBOM(unittest.TestCase):
                 props = {x["name"]: x["value"] for x in by_name[p]["properties"]}
                 self.assertEqual(props["pqc:pqc_status"], "classical_only")
 
+    def test_extracts_nuget_gradle_and_swift_lockfiles(self):
+        with tempfile.TemporaryDirectory() as d:
+            # NuGet packages.lock.json (multi-TFM, direct, transitive, project skipped, non-crypto skipped)
+            with open(os.path.join(d, "packages.lock.json"), "w", encoding="utf-8") as fh:
+                json.dump({
+                    "version": 1,
+                    "dependencies": {
+                        "net8.0": {
+                            "BouncyCastle.Cryptography": {"type": "Direct", "resolved": "2.4.0"},
+                            "jose-jwt": {"type": "Transitive", "resolved": "4.1.0"},
+                            "Cryptography": {"type": "Direct", "resolved": "55.0.0"},
+                            "Local.Crypto.Project": {"type": "Project", "resolved": "1.0.0"},
+                            "Newtonsoft.Json": {"type": "Direct", "resolved": "13.0.3"},
+                        },
+                        "net9.0": {
+                            "BouncyCastle.Cryptography": {"type": "Direct", "resolved": "2.4.0"},
+                            "System.IdentityModel.Tokens.Jwt": {"type": "Transitive", "resolved": "8.0.1"},
+                        },
+                    },
+                }, fh)
+
+            # Gradle gradle.lockfile (comments, empty=, crypto, non-crypto)
+            with open(os.path.join(d, "gradle.lockfile"), "w", encoding="utf-8") as fh:
+                fh.write(
+                    "# This is a Gradle generated file for dependency locking.\n"
+                    "org.bouncycastle:bcprov-jdk18on:1.78.1=compileClasspath,runtimeClasspath\n"
+                    "com.nimbusds:nimbus-jose-jwt:9.40=runtimeClasspath\n"
+                    "org.conscrypt:conscrypt-android:2.5.2=runtimeClasspath\n"
+                    "org.apache.commons:commons-lang3:3.14.0=compileClasspath\n"
+                    "empty=annotationProcessor\n"
+                )
+
+            # Swift Package.resolved v1, v2, and v3
+            os.makedirs(os.path.join(d, "v1"))
+            with open(os.path.join(d, "v1", "Package.resolved"), "w", encoding="utf-8") as fh:
+                json.dump({
+                    "object": {
+                        "pins": [
+                            {
+                                "package": "swift-crypto",
+                                "repositoryURL": "https://github.com/apple/swift-crypto.git",
+                                "state": {"branch": None, "revision": "abc123", "version": "3.10.0"},
+                            },
+                            {
+                                "package": "swift-argument-parser",
+                                "repositoryURL": "https://github.com/apple/swift-argument-parser.git",
+                                "state": {"revision": "def456", "version": "1.5.0"},
+                            },
+                        ]
+                    },
+                    "version": 1,
+                }, fh)
+
+            os.makedirs(os.path.join(d, "v2"))
+            with open(os.path.join(d, "v2", "Package.resolved"), "w", encoding="utf-8") as fh:
+                json.dump({
+                    "pins": [
+                        {
+                            "identity": "cryptoswift",
+                            "kind": "remoteSourceControl",
+                            "location": "https://github.com/krzyzanowskim/CryptoSwift.git",
+                            "state": {"revision": "111aaa", "version": "1.8.3"},
+                        },
+                        {
+                            "identity": "liboqs",
+                            "kind": "remoteSourceControl",
+                            "location": "git@github.com:open-quantum-safe/liboqs.git",
+                            "state": {"revision": "deadbeef1234", "version": None},
+                        },
+                    ],
+                    "version": 2,
+                }, fh)
+
+            os.makedirs(os.path.join(d, "v3"))
+            with open(os.path.join(d, "v3", "Package.resolved"), "w", encoding="utf-8") as fh:
+                json.dump({
+                    "originHash": "0123456789abcdef",
+                    "pins": [
+                        {
+                            "identity": "local-crypto-kit",
+                            "kind": "registry",
+                            "location": "relative/path/only",
+                            "state": {"version": "2.0.0"},
+                        }
+                    ],
+                    "version": 3,
+                }, fh)
+
+            deps = cbom.extract_lockfile_deps(d, {".git"})
+            by_purl = {x["purl"]: x for x in deps}
+
+            # NuGet assertions
+            self.assertEqual(by_purl["pkg:nuget/BouncyCastle.Cryptography@2.4.0"]["ecosystem"], "nuget")
+            self.assertEqual(by_purl["pkg:nuget/BouncyCastle.Cryptography@2.4.0"]["pqc_status"], "check_version")
+            self.assertEqual(by_purl["pkg:nuget/jose-jwt@4.1.0"]["pqc_status"], "check_version")
+            self.assertEqual(by_purl["pkg:nuget/System.IdentityModel.Tokens.Jwt@8.0.1"]["pqc_status"], "check_version")
+            # Cross-ecosystem guard: NuGet Cryptography must NOT be marked pqc_ready (that rule is PyPI-only).
+            self.assertEqual(by_purl["pkg:nuget/Cryptography@55.0.0"]["pqc_status"], "check_version")
+            self.assertNotIn("pkg:nuget/Local.Crypto.Project@1.0.0", by_purl)
+            self.assertNotIn("pkg:nuget/Newtonsoft.Json@13.0.3", by_purl)
+            self.assertEqual(
+                sum(1 for x in deps if x["purl"] == "pkg:nuget/BouncyCastle.Cryptography@2.4.0"),
+                1,
+            )
+
+            # Gradle assertions
+            self.assertEqual(by_purl["pkg:maven/org.bouncycastle/bcprov-jdk18on@1.78.1"]["pqc_status"], "check_version")
+            self.assertEqual(by_purl["pkg:maven/com.nimbusds/nimbus-jose-jwt@9.40"]["pqc_status"], "check_version")
+            self.assertEqual(by_purl["pkg:maven/org.conscrypt/conscrypt-android@2.5.2"]["pqc_status"], "check_version")
+            self.assertNotIn("pkg:maven/org.apache.commons/commons-lang3@3.14.0", by_purl)
+
+            # Swift assertions
+            self.assertEqual(by_purl["pkg:swift/github.com/apple/swift-crypto@3.10.0"]["pqc_status"], "check_version")
+            self.assertEqual(by_purl["pkg:swift/github.com/krzyzanowskim/CryptoSwift@1.8.3"]["pqc_status"], "check_version")
+            self.assertEqual(by_purl["pkg:swift/github.com/open-quantum-safe/liboqs@deadbeef1234"]["pqc_status"], "pqc_ready")
+            self.assertEqual(by_purl["pkg:swift/local-crypto-kit@2.0.0"]["pqc_status"], "check_version")
+            self.assertNotIn("pkg:swift/github.com/apple/swift-argument-parser@1.5.0", by_purl)
+
+    def test_malformed_and_oversized_nuget_gradle_swift_lockfiles_skipped_safely(self):
+        with tempfile.TemporaryDirectory() as d:
+            # Malformed JSON & wrong container types
+            with open(os.path.join(d, "packages.lock.json"), "w", encoding="utf-8") as fh:
+                fh.write("{not valid json")
+            os.makedirs(os.path.join(d, "bad_containers"))
+            with open(os.path.join(d, "bad_containers", "packages.lock.json"), "w", encoding="utf-8") as fh:
+                json.dump({
+                    "dependencies": {
+                        "net8.0": {
+                            "BouncyCastle.Cryptography": {"type": "Direct", "resolved": 123},
+                            "jose-jwt": {"type": "Direct", "resolved": True},
+                            "System.Security.Cryptography": "not-a-dict",
+                            "bad name crypto": {"type": "Direct", "resolved": "1.0.0"},
+                        },
+                        "net9.0": ["not-a-dict"],
+                    }
+                }, fh)
+            with open(os.path.join(d, "gradle.lockfile"), "w", encoding="utf-8") as fh:
+                fh.write(
+                    "only:two=compileClasspath\n"
+                    "../evil:crypto:1.0.0=runtimeClasspath\n"
+                    "org.bouncycastle:bcprov-jdk18on:=runtimeClasspath\n"
+                    "bad group:crypto-lib:1.0.0=runtimeClasspath\n"
+                )
+            with open(os.path.join(d, "Package.resolved"), "w", encoding="utf-8") as fh:
+                json.dump({"pins": "not-a-list", "version": 2}, fh)
+            os.makedirs(os.path.join(d, "bad_v1"))
+            with open(os.path.join(d, "bad_v1", "Package.resolved"), "w", encoding="utf-8") as fh:
+                json.dump({"object": [], "version": 1}, fh)
+            os.makedirs(os.path.join(d, "bad_pin"))
+            with open(os.path.join(d, "bad_pin", "Package.resolved"), "w", encoding="utf-8") as fh:
+                json.dump({
+                    "pins": [
+                        {"identity": "swift-crypto", "location": "https://github.com/apple/swift-crypto.git", "state": None},
+                        {"identity": "swift-crypto", "location": "https://github.com/apple/swift-crypto.git", "state": {}},
+                        {"identity": "swift-crypto", "location": "https://github.com/apple/swift-crypto.git", "state": {"version": "1 2"}},
+                    ],
+                    "version": 2,
+                }, fh)
+
+            self.assertEqual(cbom.extract_lockfile_deps(d, {".git"}), [])
+
+        # Oversized lockfiles (> MAX_BYTES) are skipped safely.
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, "packages.lock.json"), "w", encoding="utf-8") as fh:
+                json.dump({"dependencies": {"net8.0": {"jose-jwt": {"type": "Direct", "resolved": "4.1.0"}}}}, fh)
+            with mock.patch.object(cbom, "MAX_BYTES", 16):
+                self.assertEqual(cbom.extract_lockfile_deps(d, {".git"}), [])
+
+    def test_cli_cbom_collects_nuget_gradle_swift_via_filtered_walk(self):
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, ".pqcignore"), "w", encoding="utf-8") as fh:
+                fh.write("ignored/ # test fixture exclusion\n")
+            with open(os.path.join(d, "packages.lock.json"), "w", encoding="utf-8") as fh:
+                json.dump({
+                    "version": 1,
+                    "dependencies": {
+                        "net8.0": {"BouncyCastle.Cryptography": {"type": "Direct", "resolved": "2.4.0"}}
+                    },
+                }, fh)
+            with open(os.path.join(d, "gradle.lockfile"), "w", encoding="utf-8") as fh:
+                fh.write("org.bouncycastle:bcprov-jdk18on:1.78.1=runtimeClasspath\n")
+            with open(os.path.join(d, "Package.resolved"), "w", encoding="utf-8") as fh:
+                json.dump({
+                    "pins": [{
+                        "identity": "swift-crypto",
+                        "location": "https://github.com/apple/swift-crypto.git",
+                        "state": {"version": "3.10.0"},
+                    }],
+                    "version": 2,
+                }, fh)
+            os.makedirs(os.path.join(d, "ignored"))
+            with open(os.path.join(d, "ignored", "packages.lock.json"), "w", encoding="utf-8") as fh:
+                json.dump({
+                    "version": 1,
+                    "dependencies": {
+                        "net8.0": {"jose-jwt": {"type": "Direct", "resolved": "4.1.0"}}
+                    },
+                }, fh)
+
+            r1 = subprocess.run(
+                [sys.executable, SCAN_SCRIPT, d, "--cbom"],
+                capture_output=True, text=True, timeout=30,
+            )
+            r2 = subprocess.run(
+                [sys.executable, SCAN_SCRIPT, d, "--cbom"],
+                capture_output=True, text=True, timeout=30,
+            )
+            self.assertEqual(r1.returncode, 0, r1.stderr)
+            self.assertEqual(r1.stdout, r2.stdout)
+            doc = json.loads(r1.stdout)
+            self.assertEqual(doc["bomFormat"], "CycloneDX")
+            self.assertEqual(doc["specVersion"], "1.6")
+            crypto_assets = [c for c in doc["components"] if c["type"] == "cryptographic-asset"]
+            self.assertEqual(crypto_assets, [])
+            purls = {c["purl"] for c in doc["components"] if c["type"] == "library"}
+            self.assertEqual(
+                purls,
+                {
+                    "pkg:nuget/BouncyCastle.Cryptography@2.4.0",
+                    "pkg:maven/org.bouncycastle/bcprov-jdk18on@1.78.1",
+                    "pkg:swift/github.com/apple/swift-crypto@3.10.0",
+                },
+            )
+
+    def test_rejects_malformed_purl_characters_in_nuget_gradle_swift(self):
+        bad_values = [
+            "1.0/2",
+            "1.0?q=1",
+            "1.0#frag",
+            "1.0@extra",
+            "1.0\x00",
+            "1.0\x1f",
+            "1.0\x7f",
+        ]
+        bad_identities = [
+            "crypto/pkg",
+            "crypto?x=1",
+            "crypto#frag",
+            "crypto@1",
+            "crypto\x00",
+            "crypto\x1f",
+            "crypto\x7f",
+            ".",
+            "..",
+        ]
+        with tempfile.TemporaryDirectory() as d:
+            # NuGet: reject malformed versions and package names; keep valid semver with - and +.
+            nuget_pkgs = {
+                "BouncyCastle.Cryptography": {"type": "Direct", "resolved": "2.4.0-rc.1+build.42"},
+            }
+            for idx, bad_ver in enumerate(bad_values):
+                nuget_pkgs[f"jose-jwt-{idx}"] = {"type": "Direct", "resolved": bad_ver}
+            for bad_name in ("crypto/evil", "crypto?x", "crypto#f", "crypto@1", "crypto\x00"):
+                nuget_pkgs[bad_name] = {"type": "Direct", "resolved": "1.0.0"}
+            with open(os.path.join(d, "packages.lock.json"), "w", encoding="utf-8") as fh:
+                json.dump({"version": 1, "dependencies": {"net8.0": nuget_pkgs}}, fh)
+
+            # Gradle: reject malformed versions and coordinates; keep valid semver with - and +.
+            gradle_lines = [
+                "org.bouncycastle:bcprov-jdk18on:1.78.1-rc.1+build.2=runtimeClasspath",
+            ]
+            for bad_ver in bad_values:
+                gradle_lines.append(f"com.nimbusds:nimbus-jose-jwt:{bad_ver}=runtimeClasspath")
+            for bad_coord in ("org.crypto/bad:lib", "org.crypto:lib?x", "org.crypto:lib#h", "org.crypto:lib@a", "org.crypto:lib\x7f"):
+                gradle_lines.append(f"{bad_coord}:1.0.0=runtimeClasspath")
+            with open(os.path.join(d, "gradle.lockfile"), "w", encoding="utf-8") as fh:
+                fh.write("\n".join(gradle_lines) + "\n")
+
+            # Swift v2: reject malformed fallback_identity, state.version, and state.revision.
+            v2_pins = [
+                {
+                    "identity": "local-crypto-kit",
+                    "kind": "registry",
+                    "location": "relative/path/only",
+                    "state": {"version": "3.10.0-rc.1+build.9"},
+                },
+            ]
+            for bad_ident in bad_identities:
+                v2_pins.append({
+                    "identity": bad_ident,
+                    "location": "not-a-url",
+                    "state": {"version": "1.0.0"},
+                })
+            for bad_ver in bad_values:
+                v2_pins.append({
+                    "identity": "swift-crypto",
+                    "location": "https://github.com/apple/swift-crypto.git",
+                    "state": {"version": bad_ver},
+                })
+                v2_pins.append({
+                    "identity": "swift-crypto",
+                    "location": "https://github.com/apple/swift-crypto.git",
+                    "state": {"revision": bad_ver},
+                })
+            with open(os.path.join(d, "Package.resolved"), "w", encoding="utf-8") as fh:
+                json.dump({"pins": v2_pins, "version": 2}, fh)
+
+            # Swift v1: reject malformed package fallback identity when repositoryURL is not a URL.
+            os.makedirs(os.path.join(d, "v1"))
+            with open(os.path.join(d, "v1", "Package.resolved"), "w", encoding="utf-8") as fh:
+                json.dump({
+                    "object": {
+                        "pins": [
+                            {
+                                "package": bad_ident,
+                                "repositoryURL": "not-a-url",
+                                "state": {"version": "1.0.0"},
+                            }
+                            for bad_ident in bad_identities
+                        ]
+                    },
+                    "version": 1,
+                }, fh)
+
+            deps = cbom.extract_lockfile_deps(d, {".git"})
+            purls = {x["purl"] for x in deps}
+            self.assertEqual(
+                purls,
+                {
+                    "pkg:nuget/BouncyCastle.Cryptography@2.4.0-rc.1+build.42",
+                    "pkg:maven/org.bouncycastle/bcprov-jdk18on@1.78.1-rc.1+build.2",
+                    "pkg:swift/local-crypto-kit@3.10.0-rc.1+build.9",
+                },
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

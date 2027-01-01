@@ -14,7 +14,8 @@ CRYPTO_PKG_RX = re.compile(
     r"jose|joserfc|python-jose|jwk|jwt|pyjwt|dkim|dkimpy|pgp|gpg|ssl|tls|rustls|"
     r"openssl|pyopenssl|bouncycastle|certifi|ring|p256|p384|k256|ed25519|elliptic|tweetnacl|"
     r"pynacl|nacl|paramiko|authlib|rsa|ecdsa|x509|circl|liboqs|oqs|pqcrypto|ml-?kem|ml-?dsa|"
-    r"aws-lc|graviola|rcgen|blst|bls12[-_]?381|bn254|py_ecc|ark-bls12-381|ark-bn254|gnark-crypto|pairing)(?:$|[/._-])"
+    r"aws-lc|graviola|rcgen|blst|bls12[-_]?381|bn254|py_ecc|ark-bls12-381|ark-bn254|gnark-crypto|pairing|"
+    r"conscrypt|cryptoswift)(?:$|[/._-])"
 )
 
 CLASSICAL_ONLY_PKGS = {
@@ -23,10 +24,6 @@ CLASSICAL_ONLY_PKGS = {
     "blst", "py_ecc", "ark-bls12-381", "ark-bn254", "gnark-crypto",
 }
 
-PQC_READY_PKGS = {
-    "circl", "cloudflare/circl", "liboqs", "oqs", "pqcrypto",
-    "ml-kem", "ml-dsa", "rustls-post-quantum",
-}
 _PQC_READY_LIBS = {
     "liboqs", "oqs", "pqcrypto", "ml-kem", "ml-dsa", "rustls-post-quantum",
 }
@@ -75,6 +72,9 @@ LOCKFILE_ECOSYSTEMS = {
     "composer.lock": "composer",
     "Gemfile.lock": "gem",
     "pom.xml": "maven",
+    "packages.lock.json": "nuget",
+    "gradle.lockfile": "maven",
+    "Package.resolved": "swift",
 }
 
 _TOML_NAME_RX = re.compile(r'^\s*name\s*=\s*"([^"]+)"')
@@ -84,6 +84,19 @@ _PNPM_PKG_RX = re.compile(r"""^\s{2,4}['"]?/?((?:@[^/@]+/)?[^/@('":\s]+)@([^('":
 _GEMFILE_SPEC_RX = re.compile(r"^\s{4}([A-Za-z0-9_.-]+)\s+\(([0-9A-Za-z.+_-]+)\)\s*$")
 _XML_DTD_RX = re.compile(r"<!(?:DOCTYPE|ENTITY)\b", re.IGNORECASE)
 _MAVEN_PROP_RX = re.compile(r"\$\{([^}]+)\}")
+_SWIFT_SCHEME_RX = re.compile(r"^(?:https?|ssh|git)://(?:[^/@\s]+@)?([^/?#\s]+)/([^?#\s]+)", re.IGNORECASE)
+_SWIFT_SCP_RX = re.compile(r"^(?:[^/@\s:]+@)?([^/?#\s:]+):([^?#\s]+)$")
+_SAFE_PART_RX = re.compile(r"^[A-Za-z0-9._-]+$")
+_PURL_FORBIDDEN_CHARS = frozenset("/?#@")
+
+
+def _is_safe_purl_component(value):
+    if not isinstance(value, str) or not value:
+        return False
+    return not any(
+        ch.isspace() or ch in _PURL_FORBIDDEN_CHARS or ord(ch) < 32 or ord(ch) == 127
+        for ch in value
+    )
 
 
 def _parse_ver_tuple(ver):
@@ -421,6 +434,138 @@ def _parse_pom_xml(raw):
     return out
 
 
+def _parse_nuget_lock(raw):
+    data = json.loads(raw)
+    if not isinstance(data, dict):
+        return []
+    dependencies = data.get("dependencies")
+    if not isinstance(dependencies, dict):
+        return []
+    out = []
+    for _tfm, pkgs in dependencies.items():
+        if not isinstance(pkgs, dict):
+            continue
+        for name, meta in pkgs.items():
+            if (
+                not _is_safe_purl_component(name)
+                or name in (".", "..")
+                or ".." in name
+            ):
+                continue
+            if not isinstance(meta, dict):
+                continue
+            pkg_type = meta.get("type")
+            if isinstance(pkg_type, str) and pkg_type.strip().lower() == "project":
+                continue
+            raw_ver = meta.get("resolved")
+            if not isinstance(raw_ver, str):
+                continue
+            ver = raw_ver.strip(" ")
+            if not _is_safe_purl_component(ver):
+                continue
+            if _is_crypto_pkg(name):
+                out.append((name, ver))
+    return out
+
+
+def _parse_gradle_lockfile(raw):
+    out = []
+    for line in re.split(r"\r?\n|\r", raw):
+        s = line.strip(" ")
+        if not s or s.startswith("#"):
+            continue
+        left = s.split("=", 1)[0].strip(" ")
+        if not left or left.lower() == "empty":
+            continue
+        parts = left.split(":")
+        if len(parts) != 3:
+            continue
+        gid, aid, ver = (p.strip(" ") for p in parts)
+        if not all(_is_safe_purl_component(p) for p in (gid, aid, ver)):
+            continue
+        if gid in (".", "..") or aid in (".", "..") or ".." in gid or ".." in aid:
+            continue
+        coord = f"{gid}/{aid}"
+        if _is_crypto_pkg(coord):
+            out.append((coord, ver))
+    return out
+
+
+def _normalize_swift_location(location, fallback_identity):
+    if isinstance(location, str):
+        loc = location.strip()
+        host = None
+        path = None
+        m = _SWIFT_SCHEME_RX.match(loc)
+        if m:
+            host = m.group(1).lower()
+            path = m.group(2)
+        else:
+            m_scp = _SWIFT_SCP_RX.match(loc)
+            if m_scp:
+                host = m_scp.group(1).lower()
+                path = m_scp.group(2)
+        if host and "." in host and path:
+            if ":" in host:
+                host = host.split(":", 1)[0]
+            clean_path = path.rstrip("/")
+            if clean_path.lower().endswith(".git"):
+                clean_path = clean_path[:-4]
+            segments = [seg for seg in clean_path.split("/") if seg]
+            if (
+                len(segments) >= 2
+                and all(seg not in (".", "..") and _SAFE_PART_RX.match(seg) for seg in segments)
+            ):
+                return f"{host}/{'/'.join(segments)}"
+    if isinstance(fallback_identity, str):
+        ident = fallback_identity.strip(" ")
+        if ident not in (".", "..") and ".." not in ident and _is_safe_purl_component(ident):
+            return ident
+    return ""
+
+
+def _parse_swift_package_resolved(raw):
+    data = json.loads(raw)
+    if not isinstance(data, dict):
+        return []
+    pins = None
+    is_v1 = False
+    if isinstance(data.get("pins"), list):
+        pins = data["pins"]
+    elif isinstance(data.get("object"), dict) and isinstance(data["object"].get("pins"), list):
+        pins = data["object"]["pins"]
+        is_v1 = True
+    if pins is None:
+        return []
+
+    out = []
+    for pin in pins:
+        if not isinstance(pin, dict):
+            continue
+        state = pin.get("state")
+        if not isinstance(state, dict):
+            continue
+        raw_ver = state.get("version")
+        raw_rev = state.get("revision")
+        ver = ""
+        if isinstance(raw_ver, str) and raw_ver.strip(" "):
+            ver = raw_ver.strip(" ")
+        elif isinstance(raw_rev, str) and raw_rev.strip(" "):
+            ver = raw_rev.strip(" ")
+        if not _is_safe_purl_component(ver):
+            continue
+        if is_v1:
+            location = pin.get("repositoryURL")
+            fallback = pin.get("package")
+        else:
+            location = pin.get("location")
+            fallback = pin.get("identity")
+        name = _normalize_swift_location(location, fallback)
+        if name and _is_crypto_pkg(name):
+            out.append((name, ver))
+    return out
+
+
 def _parse_lockfile_content(fn, raw):
     if fn == "package-lock.json":
         return _parse_package_lock(raw)
@@ -438,7 +583,15 @@ def _parse_lockfile_content(fn, raw):
         return _parse_gemfile_lock(raw)
     if fn == "pom.xml":
         return _parse_pom_xml(raw)
-    return _parse_composer_lock(raw)
+    if fn == "packages.lock.json":
+        return _parse_nuget_lock(raw)
+    if fn == "gradle.lockfile":
+        return _parse_gradle_lockfile(raw)
+    if fn == "Package.resolved":
+        return _parse_swift_package_resolved(raw)
+    if fn == "composer.lock":
+        return _parse_composer_lock(raw)
+    return []
 
 
 def _iter_lockfile_candidates(repo_root, skip_dirs, lockfiles):

@@ -94,7 +94,7 @@ python pqc-migration/scripts/check_tls.py https://your-host:443
 python pqc-migration/scripts/summarize_tls_logs.py access.log
 ```
 
-See [docs/index.md](docs/index.md) for `--full`, `--json`, `--sarif`, `--cbom`, `--graph --graph-format mermaid`, `--html`, `--html-out`, `--baseline`, `--write-baseline`, `--diff`, `--exclude`, `--ignore-file`, `--fail-on`, combinable `--*-out` flags, IPv6 bracketing, and `.pqcignore`.
+See [docs/index.md](docs/index.md) for `--full`, `--json`, `--sarif`, `--cbom`, `--graph --graph-format mermaid`, `--graph-bucket`, `--graph-min-risk`, `--html`, `--html-out`, `--baseline`, `--write-baseline`, `--diff`, `--exclude`, `--ignore-file`, `--fail-on`, combinable `--*-out` flags, IPv6 bracketing, and `.pqcignore`.
 
 ---
 

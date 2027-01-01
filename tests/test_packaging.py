@@ -1,9 +1,11 @@
 """Tests for PyPI packaging metadata and CLI wrapper."""
 
 import io
+import json
 import os
 import re
 import sys
+import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 
@@ -85,6 +87,52 @@ class TestPackaging(unittest.TestCase):
         self.assertEqual(rc, 0)
         self.assertIn("[dry-run]", buf.getvalue())
 
+    def test_cli_tls_logs_json(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            log_path = os.path.join(tmpdir, "tls.log")
+            with open(log_path, "w", encoding="utf-8") as fh:
+                fh.write("X25519MLKEM768\nX25519\n")
+
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                rc = cli.main(
+                    ["tls-logs", log_path, "--format", "plain", "--json"]
+                )
+
+            self.assertEqual(rc, 0)
+            summary = json.loads(buf.getvalue())
+            self.assertIsInstance(summary, dict)
+            self.assertTrue(summary)
+
+    def test_cli_tls_logs_console_entry_point_json(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            log_path = os.path.join(tmpdir, "tls.log")
+            with open(log_path, "w", encoding="utf-8") as fh:
+                fh.write("X25519MLKEM768\nX25519\n")
+
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                rc = cli.tls_logs_main(
+                    [log_path, "--format", "plain", "--json"]
+                )
+
+            self.assertEqual(rc, 0)
+            summary = json.loads(buf.getvalue())
+            self.assertIsInstance(summary, dict)
+
+    def test_cli_tls_logs_missing_file(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            log_path = os.path.join(tmpdir, "missing.log")
+            stdout = io.StringIO()
+            stderr = io.StringIO()
+
+            with redirect_stdout(stdout), redirect_stderr(stderr):
+                rc = cli.main(
+                    ["tls-logs", log_path, "--format", "plain", "--json"]
+                )
+
+            self.assertNotEqual(rc, 0)
+            self.assertNotIn("Traceback", stderr.getvalue())
 
 if __name__ == "__main__":
     unittest.main()
