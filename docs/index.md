@@ -135,7 +135,7 @@ Command-only installs still need the `pqc-migration/` skill folder (`SKILL.md`, 
 <details markdown="1">
 <summary>Output formats, CI baselines &amp; diffs</summary>
 
-Stdout modes (`--full`, `--json`, `--sarif`, `--cbom`, `--graph`) are mutually exclusive:
+Stdout modes (`--full`, `--json`, `--sarif`, `--cbom`, `--graph`, `--html`) are mutually exclusive:
 
 ```bash
 # Per-rule file list with redacted snippets (optional --max-per-rule N)
@@ -148,8 +148,10 @@ pqc-scan . --cbom
 pqc-scan . --graph --graph-format mermaid
 
 # Combine multiple file outputs in one scan pass
-pqc-scan . --json-out out/pqc.json --cbom-out out/cbom.json --graph-out out/graph.mmd --sarif-out out/pqc.sarif
+pqc-scan . --json-out out/pqc.json --cbom-out out/cbom.json --graph-out out/graph.mmd --sarif-out out/pqc.sarif --html-out out/pqc.html
 ```
+
+The HTML report (`--html` or `--html-out`) is offline and self-contained: zero scripts, zero external assets.
 
 Incremental CI gates (`--baseline` and `--write-baseline` are mutually exclusive):
 
