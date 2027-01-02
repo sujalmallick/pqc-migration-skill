@@ -231,10 +231,16 @@ def read_log_safely(path, max_bytes=DEFAULT_MAX_BYTES):
         raise ValueError(f"file exceeds --max-bytes ({size} > {max_bytes})")
     with open(path, "rb") as fh:
         head = fh.read(2048)
-        if b"\x00" in head:
-            raise ValueError(f"refusing binary file: {path}")
-        rest = fh.read()
-    return (head + rest).decode("utf-8", errors="replace").splitlines()
+        rest = b""
+        if len(head) <= max_bytes:
+            # The file may grow after getsize(); read one extra byte to detect it.
+            rest = fh.read(max_bytes - len(head) + 1)
+    data = head + rest
+    if len(data) > max_bytes:
+        raise ValueError(f"file exceeds --max-bytes (more than {max_bytes} bytes)")
+    if b"\x00" in data:
+        raise ValueError(f"refusing binary file: {path}")
+    return data.decode("utf-8", errors="replace").splitlines()
 
 
 def main(argv=None):
