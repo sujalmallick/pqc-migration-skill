@@ -3,6 +3,7 @@
 import json
 import os
 import re
+import sys
 import xml.etree.ElementTree as ET
 
 from scan_paths import SKIP_DIRS
@@ -27,10 +28,18 @@ CLASSICAL_ONLY_PKGS = {
 
 _PQC_MIN_VERSION = (1, 4, 0, 1)
 _CRYPTOGRAPHY_MIN_VERSION = (51, 0, 0, 1)
-# First release of each library that ships ML-KEM/ML-DSA rather than Kyber/Dilithium.
+# First release of each library that ships the final FIPS 203 (ML-KEM) and
+# FIPS 204 (ML-DSA) algorithms rather than draft Kyber/Dilithium.
+# last checked: 2026-01-02.
 _PQC_MIN_VERSIONS = {
-    "liboqs": (0, 9, 0, 1),
-    "oqs": (0, 9, 0, 1),
+    # liboqs 0.11.0 (2024-09-27) added final ML-KEM and 0.12.0 (2024-12-09)
+    # added final ML-DSA, so the floor is the later of the two.
+    # source: https://github.com/open-quantum-safe/liboqs/releases
+    "liboqs": (0, 12, 0, 1),
+    # `oqs` on PyPI is the liboqs-python wrapper. Its releases track the liboqs
+    # it bundles, so the floor here is the wrapper release that first bundled a
+    # final-spec liboqs. source: https://pypi.org/project/liboqs-python/#history
+    "oqs": (0, 12, 0, 1),
     "pqcrypto": (0, 3, 4, 1),
     "ml-kem": (0, 2, 0, 1),
     "ml-dsa": (0, 0, 0, 1),
@@ -374,6 +383,9 @@ def _parse_pnpm_lock(raw):
         m6 = _PNPM_V6_PKG_RX.match(line)
         if m6:
             name, ver = m6.group(1), m6.group(2)
+            # pnpm v6 records a peer-resolved version as `5.0.1_peer@2.0.0`;
+            # the dependency's own version is the part before the suffix.
+            ver = ver.split("_", 1)[0]
             if _is_crypto_pkg(name):
                 out.append((name, ver))
     return out
@@ -718,6 +730,7 @@ def extract_lockfile_deps(repo_root, skip_dirs, lockfiles=None):
     """
     real_root = os.path.realpath(repo_root)
     records = {}
+    oversize = []
     for full, rel, fn in _iter_lockfile_candidates(repo_root, skip_dirs, lockfiles):
         eco = LOCKFILE_ECOSYSTEMS.get(fn)
         if not eco or os.path.islink(full):
@@ -729,6 +742,7 @@ def extract_lockfile_deps(repo_root, skip_dirs, lockfiles=None):
             if not os.path.isfile(real_full):
                 continue
             if os.path.getsize(real_full) > MAX_BYTES:
+                oversize.append(rel)
                 continue
             with open(real_full, "r", encoding="utf-8-sig", errors="replace") as fh:
                 raw = fh.read()
@@ -749,26 +763,38 @@ def extract_lockfile_deps(repo_root, skip_dirs, lockfiles=None):
                     "pqc_status": classify_pqc_status(name, ver, eco),
                     "lockfile": rel,
                 }
+    if oversize:
+        print(
+            f"warning: skipped {len(oversize)} lockfile(s) over the {MAX_BYTES}-byte cap: "
+            + ", ".join(sorted(oversize)),
+            file=sys.stderr,
+        )
     return [records[k] for k in sorted(records)]
 
 
-def _asset_primitive_and_name(finding):
+def _assets_for_finding(finding):
+    """The cryptographic assets one finding names.
+
+    A `pqc-present` line that mentions both a KEM and a signature (for example
+    `X25519MLKEM768 and ML-DSA-65`) is two assets, so every finding returns a
+    list of (asset_type, primitive, name) tuples.
+    """
     rule = finding["rule"]
     asset_type, primitive = PRIMITIVE_MAP.get(rule, ("algorithm", "other"))
-    snippet = finding.get("snippet", "")
     name = rule
     if rule == "pqc-present":
+        snippet = finding.get("snippet", "")
         sigs = _PQC_SIG_RX.findall(snippet)
         kems = _PQC_KEM_RX.findall(snippet)
-        if sigs and not kems:
-            primitive = "signature"
-            name = max(sigs, key=len)
-        elif kems:
-            primitive = "kem"
-            name = max(kems, key=len)
-        else:
-            primitive = "other"
-    return asset_type, primitive, name
+        assets = []
+        if kems:
+            assets.append((asset_type, "kem", max(kems, key=len)))
+        if sigs:
+            assets.append((asset_type, "signature", max(sigs, key=len)))
+        if assets:
+            return assets
+        return [(asset_type, "other", name)]
+    return [(asset_type, primitive, name)]
 
 
 def build_cbom(findings, repo_root, files_scanned, skill_version="1.1.0", lockfiles=None, lockfile_deps=None):
@@ -789,71 +815,75 @@ def build_cbom(findings, repo_root, files_scanned, skill_version="1.1.0", lockfi
             operational_excluded += 1
             continue
         crypto_count += 1
-        asset_type, primitive, name = _asset_primitive_and_name(f)
-        rel_file = f["file"].replace("\\", "/")
-        raw_lines = f.get("lines") or [f["line"]]
-        primary_line = f.get("line")
-        if primary_line in raw_lines:
-            lines_list = [primary_line] + [ln for ln in raw_lines if ln != primary_line]
-        else:
-            lines_list = raw_lines
-        cert_info = f.get("cert_info")
-        is_pqc_hit = f["category"] == "pqc-present" or f["rule"] == "tls-groups-pq"
-        if (
-            (is_pqc_hit or (cert_info and cert_info.get("nist_tier") == "pqc"))
-            and f.get("confidence") in ("high", "medium")
-            and f.get("path_type") not in ("tests", "docs", "vendored")
-        ):
-            status = "pqc"
-        else:
-            status = "needs-review"
-        if cert_info:
-            asset_type = "certificate"
-        crypto_props = {"assetType": asset_type}
-        if asset_type == "algorithm":
-            crypto_props["algorithmProperties"] = {"primitive": primitive}
-        props = [
-            {"name": "pqc:rule", "value": f["rule"]},
-            {"name": "pqc:category", "value": f["category"]},
-            {"name": "pqc:severity", "value": f["severity"]},
-            {"name": "pqc:confidence", "value": f["confidence"]},
-            {"name": "pqc:path_type", "value": f["path_type"]},
-            {"name": "pqc:migration_status", "value": status},
-        ]
-        if cert_info:
-            props.append({"name": "pqc:cert_algorithm", "value": str(cert_info.get("algorithm", "unknown"))})
-            if cert_info.get("curve"):
-                props.append({"name": "pqc:cert_curve", "value": str(cert_info["curve"])})
-            if cert_info.get("key_bits") is not None:
-                props.append({"name": "pqc:cert_key_bits", "value": str(cert_info["key_bits"])})
-            props.append({"name": "pqc:cert_is_ca", "value": str(bool(cert_info.get("is_ca"))).lower()})
-            props.append({"name": "pqc:nist_tier", "value": str(cert_info.get("nist_tier", "unknown"))})
-        ref = f"crypto-{crypto_count}-{f['rule']}"
-        components.append({
-            "type": "cryptographic-asset",
-            "bom-ref": ref,
-            "name": name,
-            "cryptoProperties": crypto_props,
-            "evidence": {
-                "occurrences": [
-                    {"location": rel_file, "line": ln} for ln in lines_list
-                ],
-            },
-            "properties": props,
-        })
-        dependencies.append({"ref": ref, "dependsOn": []})
+        assets = _assets_for_finding(f)
+        for asset_index, (asset_type, primitive, name) in enumerate(assets):
+            rel_file = f["file"].replace("\\", "/")
+            raw_lines = f.get("lines") or [f["line"]]
+            primary_line = f.get("line")
+            if primary_line in raw_lines:
+                lines_list = [primary_line] + [ln for ln in raw_lines if ln != primary_line]
+            else:
+                lines_list = raw_lines
+            cert_info = f.get("cert_info")
+            is_pqc_hit = f["category"] == "pqc-present" or f["rule"] == "tls-groups-pq"
+            if (
+                (is_pqc_hit or (cert_info and cert_info.get("nist_tier") == "pqc"))
+                and f.get("confidence") in ("high", "medium")
+                and f.get("path_type") not in ("tests", "docs", "vendored")
+            ):
+                status = "pqc"
+            else:
+                status = "needs-review"
+            if cert_info:
+                asset_type = "certificate"
+            crypto_props = {"assetType": asset_type}
+            if asset_type == "algorithm":
+                crypto_props["algorithmProperties"] = {"primitive": primitive}
+            props = [
+                {"name": "pqc:rule", "value": f["rule"]},
+                {"name": "pqc:category", "value": f["category"]},
+                {"name": "pqc:severity", "value": f["severity"]},
+                {"name": "pqc:confidence", "value": f["confidence"]},
+                {"name": "pqc:path_type", "value": f["path_type"]},
+                {"name": "pqc:migration_status", "value": status},
+            ]
+            if cert_info:
+                props.append({"name": "pqc:cert_algorithm", "value": str(cert_info.get("algorithm", "unknown"))})
+                if cert_info.get("curve"):
+                    props.append({"name": "pqc:cert_curve", "value": str(cert_info["curve"])})
+                if cert_info.get("key_bits") is not None:
+                    props.append({"name": "pqc:cert_key_bits", "value": str(cert_info["key_bits"])})
+                props.append({"name": "pqc:cert_is_ca", "value": str(bool(cert_info.get("is_ca"))).lower()})
+                props.append({"name": "pqc:nist_tier", "value": str(cert_info.get("nist_tier", "unknown"))})
+            ref = f"crypto-{crypto_count}-{f['rule']}" + (f"-{asset_index + 1}" if asset_index else "")
+            components.append({
+                "type": "cryptographic-asset",
+                "bom-ref": ref,
+                "name": name,
+                "cryptoProperties": crypto_props,
+                "evidence": {
+                    "occurrences": [
+                        {"location": rel_file, "line": ln} for ln in lines_list
+                    ],
+                },
+                "properties": props,
+            })
+            dependencies.append({"ref": ref, "dependsOn": []})
 
     deps = (
         extract_lockfile_deps(repo_root, SKIP_DIRS, lockfiles=lockfiles)
         if lockfile_deps is None
         else lockfile_deps
     )
-    seen_purls = set()
+    seen = set()
     unique_deps = []
     for d in deps:
-        if d["purl"] in seen_purls:
+        # A dependency pinned by two lockfiles keeps both provenances: the same
+        # purl from a different lockfile is a separate component.
+        key = (d["purl"], d["lockfile"])
+        if key in seen:
             continue
-        seen_purls.add(d["purl"])
+        seen.add(key)
         unique_deps.append(d)
     for idx, d in enumerate(unique_deps, 1):
         lib_ref = f"lib-{idx}-{d['ecosystem']}-{d['name']}@{d['version']}"
