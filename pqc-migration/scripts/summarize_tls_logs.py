@@ -231,11 +231,16 @@ def read_log_safely(path, max_bytes=DEFAULT_MAX_BYTES):
         raise ValueError(f"file exceeds --max-bytes ({size} > {max_bytes})")
     with open(path, "rb") as fh:
         head = fh.read(2048)
-        rest = b""
-        if len(head) <= max_bytes:
-            # The file may grow after getsize(); read one extra byte to detect it.
-            rest = fh.read(max_bytes - len(head) + 1)
-    data = head + rest
+        chunks, total = [head], len(head)
+        # The file may grow after getsize(); read at most one byte past the limit.
+        # Read in chunks so a huge --max-bytes is not allocated up front.
+        while total <= max_bytes:
+            chunk = fh.read(min(65536, max_bytes - total + 1))
+            if not chunk:
+                break
+            chunks.append(chunk)
+            total += len(chunk)
+    data = b"".join(chunks)
     if len(data) > max_bytes:
         raise ValueError(f"file exceeds --max-bytes (more than {max_bytes} bytes)")
     if b"\x00" in data:

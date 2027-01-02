@@ -198,6 +198,10 @@ class TestSummarizeTlsLogs(unittest.TestCase):
             lines = summarize_tls_logs.read_log_safely(path, max_bytes=4200)
             self.assertEqual(len(lines), 600)
 
+            # Positive: a very large limit must not be preallocated.
+            lines = summarize_tls_logs.read_log_safely(path, max_bytes=10**19)
+            self.assertEqual(len(lines), 600)
+
             # Negative: file grows after the size check (stale getsize result),
             # with limits both above and below the 2,048-byte head.
             for limit in (10, 2048, 4199):
