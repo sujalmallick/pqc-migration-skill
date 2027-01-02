@@ -943,3 +943,97 @@ class TestCBOM(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestCBOM383AccuracyFixes(unittest.TestCase):
+    """Regressions for the cbom.py accuracy and parser bugs in #383."""
+
+    def test_pqc_ready_requires_the_real_package_identity(self):
+        self.assertEqual(cbom.classify_pqc_status("@evil/ml-kem", "0.0.1", "npm"), "check_version")
+        self.assertEqual(cbom.classify_pqc_status("github.com/random/circl", "1.4.0", "golang"), "check_version")
+        self.assertEqual(cbom.classify_pqc_status("pqcrypto", "0.1.0", "pypi"), "check_version")
+        self.assertEqual(cbom.classify_pqc_status("ml-kem", "0.2.0", "npm"), "check_version")
+        self.assertEqual(cbom.classify_pqc_status("ml-kem", "0.2.0", "cargo"), "pqc_ready")
+        self.assertEqual(cbom.classify_pqc_status("github.com/cloudflare/circl", "v1.4.0", "golang"), "pqc_ready")
+        self.assertEqual(cbom.classify_pqc_status("pqcrypto", "0.3.4", "pypi"), "pqc_ready")
+
+    def test_post_release_keeps_the_release_status(self):
+        self.assertEqual(cbom.classify_pqc_status("cryptography", "51.0.0.post1", "pypi"), "pqc_ready")
+        self.assertEqual(cbom.classify_pqc_status("cryptography", "51.0.0a1", "pypi"), "check_version")
+
+    def test_pnpm_v6_slash_keys_are_parsed(self):
+        raw = (
+            "lockfileVersion: 5.4\n"
+            "packages:\n"
+            "  /jsonwebtoken/9.0.2:\n"
+            "    resolution: {integrity: sha512-x}\n"
+            "  /@panva/jose/5.0.1:\n"
+            "    resolution: {integrity: sha512-y}\n"
+            "  /lodash/4.17.21:\n"
+            "    resolution: {integrity: sha512-z}\n"
+        )
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, "pnpm-lock.yaml"), "w", encoding="utf-8") as fh:
+                fh.write(raw)
+            deps = cbom.extract_lockfile_deps(d, {".git"})
+            got = {(x["name"], x["version"]) for x in deps}
+            self.assertEqual(got, {("jsonwebtoken", "9.0.2"), ("@panva/jose", "5.0.1")})
+
+    def test_npm_lockfile_v1_nested_dependencies_are_parsed(self):
+        data = {
+            "lockfileVersion": 1,
+            "dependencies": {
+                "express": {
+                    "version": "4.18.2",
+                    "dependencies": {
+                        "jsonwebtoken": {
+                            "version": "9.0.2",
+                            "dependencies": {"node-forge": {"version": "1.3.1"}},
+                        },
+                    },
+                },
+            },
+        }
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, "package-lock.json"), "w", encoding="utf-8") as fh:
+                json.dump(data, fh)
+            deps = cbom.extract_lockfile_deps(d, {".git"})
+            got = {(x["name"], x["version"]) for x in deps}
+            self.assertIn(("jsonwebtoken", "9.0.2"), got)
+            self.assertIn(("node-forge", "1.3.1"), got)
+            self.assertNotIn("express", {name for name, _ in got})
+
+    def test_cargo_lock_single_quoted_values_are_parsed(self):
+        raw = (
+            "[[package]]\n"
+            "name = 'rsa'\n"
+            "version = '0.9.6'\n"
+            "source = 'registry+https://github.com/rust-lang/crates.io-index'\n"
+        )
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, "Cargo.lock"), "w", encoding="utf-8") as fh:
+                fh.write(raw)
+            deps = cbom.extract_lockfile_deps(d, {".git"})
+            self.assertEqual([(x["name"], x["version"]) for x in deps], [("rsa", "0.9.6")])
+
+    def test_go_sum_prefers_module_line_over_go_mod_marker(self):
+        raw = (
+            "github.com/cloudflare/circl v1.3.7/go.mod h1:a=\n"
+            "github.com/cloudflare/circl v1.4.0/go.mod h1:b=\n"
+        )
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, "go.sum"), "w", encoding="utf-8") as fh:
+                fh.write(raw + "github.com/cloudflare/circl v1.3.7 h1:c=\n")
+            deps = cbom.extract_lockfile_deps(d, {".git"})
+            self.assertEqual(deps[0]["version"], "v1.3.7")
+
+    def test_pypi_purl_is_normalised(self):
+        self.assertEqual(cbom._make_purl("pypi", "PyCryptodome", "3.20.0"), "pkg:pypi/pycryptodome@3.20.0")
+        self.assertEqual(cbom._make_purl("pypi", "py_crypto_dome", "1.0"), "pkg:pypi/py-crypto-dome@1.0")
+
+    def test_ring_counts_only_as_its_own_package(self):
+        self.assertTrue(cbom._is_crypto_pkg("ring"))
+        self.assertTrue(cbom._is_crypto_pkg("github.com/foo/ring"))
+        self.assertFalse(cbom._is_crypto_pkg("ring-buffer"))
+        self.assertTrue(cbom._is_crypto_pkg("pycryptodomex"))
+        self.assertTrue(cbom._is_crypto_pkg("asyncssh"))
