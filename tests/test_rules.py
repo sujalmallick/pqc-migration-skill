@@ -83,6 +83,30 @@ class TestRules(unittest.TestCase):
         self.assertEqual(finding["severity"], "INFO")
         self.assertTrue(finding["snippet"].endswith(" [content hidden]"))
 
+    def test_pem_in_assigned_multiline_python_string_is_flagged_and_redacted(self):
+        import tempfile
+        src = (
+            'PEM = """\n'
+            '-----BEGIN RSA PRIVATE KEY-----\n'
+            'SUPERSECRETKEYMATERIAL\n'
+            '-----END RSA PRIVATE KEY-----\n'
+            '"""\n'
+            'HELP = """\n'
+            'rsa.generate_private_key(65537, 2048)\n'
+            '"""\n'
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            with open(os.path.join(tmp, "settings.py"), "w", encoding="utf-8") as fh:
+                fh.write(src)
+            findings, scanned = scan_repo.scan(tmp, [])
+        self.assertEqual(scanned, 1)
+        key_findings = [f for f in findings if f["rule"] == "key-files"]
+        self.assertEqual(len(key_findings), 1)
+        self.assertEqual(key_findings[0]["line"], 2)
+        self.assertTrue(key_findings[0]["snippet"].endswith(" [content hidden]"))
+        self.assertNotIn("SUPERSECRETKEYMATERIAL", key_findings[0]["snippet"])
+        self.assertNotIn("rsa-keygen", {f["rule"] for f in findings})
+
     def test_old_runtime_matches_from_with_platform_flag(self):
         import tempfile
         cases = (

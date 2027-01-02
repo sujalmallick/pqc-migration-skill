@@ -344,6 +344,28 @@ class TestAstPython(unittest.TestCase):
                 self.assertTrue(ok)
                 self.assertEqual(lines, expected)
 
+    def test_pem_header_inside_assigned_multiline_string_is_not_suppressed(self):
+        src = (
+            "PEM = \"\"\"\n"
+            "-----BEGIN RSA PRIVATE KEY-----\n"
+            "SUPERSECRETKEYMATERIAL\n"
+            "-----END RSA PRIVATE KEY-----\n"
+            "\"\"\"\n"
+        )
+        ok, lines, _, _ = ast_python.analyze_python(src)
+        self.assertTrue(ok)
+        self.assertEqual(lines, {3, 4, 5})
+
+    def test_help_multiline_string_with_keygen_call_stays_suppressed(self):
+        src = (
+            "HELP = \"\"\"\n"
+            "rsa.generate_private_key(65537, 2048)\n"
+            "\"\"\"\n"
+        )
+        ok, lines, _, _ = ast_python.analyze_python(src)
+        self.assertTrue(ok)
+        self.assertEqual(lines, {2, 3})
+
     def test_detects_pycryptodome_dsa(self):
         for pkg in ("Crypto", "Cryptodome"):
             with self.subTest(pkg=pkg):
