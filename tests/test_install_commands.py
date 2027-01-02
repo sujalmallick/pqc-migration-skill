@@ -433,6 +433,202 @@ class TestInstallCommands(unittest.TestCase):
             self.assertIn("refusing symlink source file", err)
             self.assertEqual(os.listdir(dest), [])
 
+    def test_list_reports_installed_managed_files(self):
+        from unittest import mock
+
+        with tempfile.TemporaryDirectory() as src, tempfile.TemporaryDirectory() as dest:
+            self._create_test_skill_source(src)
+
+            with mock.patch.object(install_commands, "SKILL_ROOT", src):
+                rc = install_commands.install_for_agent(
+                    "codex", dest, use_global=False,
+                    dry_run=False, force=False
+                )
+                self.assertEqual(rc, 0)
+
+                output = io.StringIO()
+                with contextlib.redirect_stdout(output):
+                    rc = install_commands.list_for_agent(
+                        "codex", dest, use_global=False
+                    )
+
+            self.assertEqual(rc, 0)
+            self.assertIn("SKILL.md", output.getvalue())
+            self.assertIn("openai.yaml", output.getvalue())
+
+    def test_uninstall_dry_run_preserves_managed_files(self):
+        from unittest import mock
+
+        with tempfile.TemporaryDirectory() as src, tempfile.TemporaryDirectory() as dest:
+            self._create_test_skill_source(src)
+
+            with mock.patch.object(install_commands, "SKILL_ROOT", src):
+                rc = install_commands.install_for_agent(
+                    "codex", dest, use_global=False,
+                    dry_run=False, force=False
+                )
+                self.assertEqual(rc, 0)
+
+                skill_dir = os.path.join(
+                    dest, ".codex", "skills", "pqc-migration"
+                )
+                skill_file = os.path.join(skill_dir, "SKILL.md")
+                agent_file = os.path.join(
+                    skill_dir, "agents", "openai.yaml"
+                )
+
+                self.assertTrue(os.path.isfile(skill_file))
+                self.assertTrue(os.path.isfile(agent_file))
+
+                output = io.StringIO()
+                with contextlib.redirect_stdout(output):
+                    rc = install_commands.uninstall_for_agent(
+                        "codex", dest, use_global=False, dry_run=True
+                    )
+
+                self.assertEqual(rc, 0)
+                self.assertTrue(os.path.isfile(skill_file))
+                self.assertTrue(os.path.isfile(agent_file))
+                self.assertIn("SKILL.md", output.getvalue())
+
+    def test_uninstall_removes_managed_files_preserves_unrelated_files(self):
+        from unittest import mock
+
+        with tempfile.TemporaryDirectory() as src, tempfile.TemporaryDirectory() as dest:
+            self._create_test_skill_source(src)
+
+            with mock.patch.object(install_commands, "SKILL_ROOT", src):
+                rc = install_commands.install_for_agent(
+                    "codex", dest, use_global=False,
+                    dry_run=False, force=False
+                )
+                self.assertEqual(rc, 0)
+
+                skill_dir = os.path.join(
+                    dest, ".codex", "skills", "pqc-migration"
+                )
+                skill_file = os.path.join(skill_dir, "SKILL.md")
+                agent_file = os.path.join(
+                    skill_dir, "agents", "openai.yaml"
+                )
+                unrelated_file = os.path.join(skill_dir, "my-notes.txt")
+
+                with open(unrelated_file, "w", encoding="utf-8") as stream:
+                    stream.write("Keep this unrelated file.")
+
+                output = io.StringIO()
+                with contextlib.redirect_stdout(output):
+                    rc = install_commands.uninstall_for_agent(
+                        "codex", dest, use_global=False, dry_run=False
+                    )
+
+                self.assertEqual(rc, 0)
+                self.assertFalse(os.path.exists(skill_file))
+                self.assertFalse(os.path.exists(agent_file))
+                self.assertTrue(os.path.isfile(unrelated_file))
+                with open(unrelated_file, encoding="utf-8") as stream:
+                    self.assertEqual(
+                        stream.read(), "Keep this unrelated file."
+                    )
+
+    def test_uninstall_rejects_symlinked_parent_redirect(self):
+        from unittest import mock
+
+        with tempfile.TemporaryDirectory() as src, tempfile.TemporaryDirectory() as dest:
+            self._create_test_skill_source(src)
+
+            with mock.patch.object(install_commands, "SKILL_ROOT", src):
+                rc = install_commands.install_for_agent(
+                    "codex", dest, use_global=False,
+                    dry_run=False, force=False
+                )
+                self.assertEqual(rc, 0)
+
+                skill_dir = os.path.join(
+                    dest, ".codex", "skills", "pqc-migration"
+                )
+                references_dir = os.path.join(skill_dir, "references")
+                saved_references = os.path.join(
+                    skill_dir, "references-original"
+                )
+                redirected_dir = os.path.join(
+                    dest, "redirected-references"
+                )
+
+                os.rename(references_dir, saved_references)
+                os.makedirs(redirected_dir)
+
+                redirected_file = os.path.join(
+                    redirected_dir, "keep.txt"
+                )
+                with open(redirected_file, "w", encoding="utf-8") as stream:
+                    stream.write("Do not delete this file.")
+
+                try:
+                    os.symlink(
+                        redirected_dir,
+                        references_dir,
+                        target_is_directory=True,
+                    )
+                except OSError as exc:
+                    self.skipTest(
+                        f"directory symlink creation unavailable: {exc}"
+                    )
+
+                output = io.StringIO()
+                with contextlib.redirect_stdout(output), \
+                     contextlib.redirect_stderr(output):
+                    rc = install_commands.uninstall_for_agent(
+                        "codex", dest, use_global=False, dry_run=False
+                    )
+
+                self.assertNotEqual(
+                    rc, 0,
+                    "Uninstall should reject the redirected managed path."
+                )
+                self.assertTrue(
+                    os.path.isfile(redirected_file),
+                    "Uninstall must not delete files outside the skill directory."
+                )
+                with open(redirected_file, encoding="utf-8") as stream:
+                    self.assertEqual(stream.read(), "Do not delete this file.")
+
+    def test_validate_managed_path_rejects_redirected_parent(self):
+        from unittest import mock
+
+        with tempfile.TemporaryDirectory() as dest:
+            target_dir = os.path.join(
+                dest, ".codex", "skills", "pqc-migration"
+            )
+            redirected_dir = os.path.join(dest, "redirected-references")
+            os.makedirs(target_dir)
+            os.makedirs(redirected_dir)
+
+            managed_path = os.path.join(
+                target_dir, "references", "keep.txt"
+            )
+            redirected_file = os.path.join(
+                redirected_dir, "keep.txt"
+            )
+
+            # Compute trusted paths before mocking realpath.
+            base_real = os.path.realpath(dest)
+            target_real = os.path.realpath(target_dir)
+
+            with mock.patch.object(
+                install_commands, "_ensure_within"
+            ), mock.patch.object(
+                install_commands.os.path,
+                "realpath",
+                return_value=redirected_file,
+            ):
+                with self.assertRaisesRegex(
+                    ValueError, "refusing managed path escaping target"
+                ):
+                    install_commands._validate_managed_path(
+                        managed_path, base_real, target_real
+                    )
+
 
 if __name__ == "__main__":
     unittest.main()
