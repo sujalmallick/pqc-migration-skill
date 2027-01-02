@@ -50,6 +50,7 @@ Changelog = "https://github.com/sujalmallick/pqc-migration-skill/blob/main/CHANG
 [project.scripts]
 pqc-migration-skill = "pqc_migration_cli.cli:main"
 pqc-scan = "pqc_migration_cli.cli:scan_main"
+pqc-cert = "pqc_migration_cli.cli:cert_main"
 pqc-check-tls = "pqc_migration_cli.cli:tls_main"
 pqc-tls-logs = "pqc_migration_cli.cli:tls_logs_main"
 pqc-install = "pqc_migration_cli.cli:install_main"

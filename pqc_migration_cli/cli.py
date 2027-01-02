@@ -11,6 +11,7 @@ Post-Quantum Cryptography (PQC) audit and migration CLI.
 
 commands:
   scan [args...]      Scan a repository for quantum-vulnerable crypto
+  cert [args...]      Inspect a single X.509 certificate (.pem/.der/.cer/.crt)
   tls [args...]       Probe a live TLS endpoint for hybrid X25519MLKEM768
   tls-logs [args...]  Summarize negotiated TLS groups from server logs (offline)
   install [args...]   Install slash commands / skills for coding agents
@@ -30,6 +31,9 @@ def _dispatch(command, args, prog):
         if command == "scan":
             import scan_repo
             res = scan_repo.main()
+        elif command == "cert":
+            import cert_inspect
+            res = cert_inspect.main()
         elif command == "tls":
             import check_tls
             res = check_tls.main()
@@ -54,6 +58,11 @@ def _dispatch(command, args, prog):
 def scan_main(argv=None):
     args = sys.argv[1:] if argv is None else argv
     return _dispatch("scan", args, "pqc-scan")
+
+
+def cert_main(argv=None):
+    args = sys.argv[1:] if argv is None else argv
+    return _dispatch("cert", args, "pqc-cert")
 
 
 def tls_main(argv=None):

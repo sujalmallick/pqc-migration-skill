@@ -208,5 +208,125 @@ class TestCertInspect(unittest.TestCase):
             json.dumps(findings)
 
 
+class TestCertInspectCli(unittest.TestCase):
+    def _run_script(self, *args):
+        script = os.path.join(SCRIPTS_DIR, "cert_inspect.py")
+        return subprocess.run(
+            [sys.executable, script, *args],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=15,
+        )
+
+    def test_help_flag(self):
+        proc = self._run_script("--help")
+        self.assertEqual(proc.returncode, 0)
+        self.assertIn("cert_path", proc.stdout)
+        self.assertIn("--json", proc.stdout)
+
+    def test_valid_der_and_pem_text_and_json_modes(self):
+        import base64
+
+        der = _make_synthetic_der_cert("1.2.840.10045.2.1", _der_oid("1.2.840.10045.3.1.7"), is_ca=True)
+        b64 = base64.b64encode(der).decode("ascii")
+        pem = f"-----BEGIN CERTIFICATE-----\n{b64}\n-----END CERTIFICATE-----\n"
+
+        with tempfile.TemporaryDirectory() as d:
+            der_path = os.path.join(d, "ca.der")
+            pem_path = os.path.join(d, "ca.pem")
+            with open(der_path, "wb") as fh:
+                fh.write(der)
+            with open(pem_path, "w", encoding="utf-8") as fh:
+                fh.write(pem)
+
+            txt = self._run_script(der_path)
+            self.assertEqual(txt.returncode, 0)
+            self.assertIn("EC P-256", txt.stdout)
+
+            js = self._run_script("--json", pem_path)
+            self.assertEqual(js.returncode, 0)
+            payload = json.loads(js.stdout)
+            self.assertEqual(len(payload["certificates"]), 1)
+            self.assertEqual(payload["certificates"][0]["format"], "pem")
+            self.assertEqual(payload["certificates"][0]["curve"], "P-256")
+            self.assertTrue(payload["certificates"][0]["is_ca"])
+
+    def test_cli_refuses_malformed_private_key_directory_missing_and_oversized(self):
+        with tempfile.TemporaryDirectory() as d:
+            bad_path = os.path.join(d, "bad.der")
+            with open(bad_path, "wb") as fh:
+                fh.write(b"not a cert")
+            res_bad = self._run_script(bad_path)
+            self.assertEqual(res_bad.returncode, 2)
+            self.assertNotIn("Traceback", res_bad.stderr)
+
+            key_path = os.path.join(d, "key.pem")
+            with open(key_path, "w", encoding="utf-8") as fh:
+                fh.write("-----BEGIN PRIVATE KEY-----\nAAAA\n-----END PRIVATE KEY-----\n")
+            res_key = self._run_script(key_path)
+            self.assertEqual(res_key.returncode, 2)
+            self.assertNotIn("AAAA", res_key.stdout)
+            self.assertNotIn("AAAA", res_key.stderr)
+
+            res_dir = self._run_script(d)
+            self.assertEqual(res_dir.returncode, 2)
+            self.assertNotIn("Traceback", res_dir.stderr)
+
+            res_missing = self._run_script(os.path.join(d, "does-not-exist.pem"))
+            self.assertEqual(res_missing.returncode, 2)
+            self.assertNotIn("Traceback", res_missing.stderr)
+
+            big_path = os.path.join(d, "big.der")
+            with open(big_path, "wb") as fh:
+                fh.seek(cert_inspect.MAX_CERT_BYTES)
+                fh.write(b"\x00")
+            res_big = self._run_script(big_path)
+            self.assertEqual(res_big.returncode, 2)
+            self.assertIn("larger than", res_big.stderr)
+            self.assertNotIn("Traceback", res_big.stderr)
+
+    def test_cli_refuses_symlink(self):
+        der = _make_synthetic_der_cert("1.3.101.112")
+        with tempfile.TemporaryDirectory() as d:
+            real_path = os.path.join(d, "real.der")
+            link_path = os.path.join(d, "link.der")
+            with open(real_path, "wb") as fh:
+                fh.write(der)
+            try:
+                os.symlink(real_path, link_path)
+            except (OSError, NotImplementedError):
+                self.skipTest("symlinks not permitted in this environment")
+            res = self._run_script(link_path)
+            self.assertEqual(res.returncode, 2)
+            self.assertIn("symlink", res.stderr)
+            self.assertNotIn("Traceback", res.stderr)
+
+    def test_pqc_migration_cli_cert_subcommand(self):
+        if ROOT not in sys.path:
+            sys.path.insert(0, ROOT)
+        from pqc_migration_cli import cli
+
+        der = _make_synthetic_der_cert("2.16.840.1.101.3.4.3.18")
+        with tempfile.TemporaryDirectory() as d:
+            cert_path = os.path.join(d, "pqc.der")
+            with open(cert_path, "wb") as fh:
+                fh.write(der)
+            buf_out = os.path.join(d, "out.txt")
+            proc = subprocess.run(
+                [sys.executable, "-c",
+                 "import sys; sys.path.insert(0, %r); from pqc_migration_cli import cli; sys.exit(cli.main(['cert', '--json', %r]))" % (ROOT, cert_path)],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                timeout=15,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            data = json.loads(proc.stdout)
+            self.assertEqual(data["certificates"][0]["algorithm"], "ML-DSA-65")
+            self.assertIsNotNone(cli.cert_main)
+            del buf_out
+
+
 if __name__ == "__main__":
     unittest.main()

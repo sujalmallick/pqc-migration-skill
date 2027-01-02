@@ -5,8 +5,13 @@ Extracts public-key algorithm, named curve, key bit size, BasicConstraints CA
 flag, and NIST Dec 30, 2026 / USG transition tier without OpenSSL or external
 dependencies. Never decodes or exposes private-key contents.
 """
+import argparse
 import base64  # allowlist: decodes PEM CERTIFICATE base64 payload offline
+import json
+import os
 import re
+import stat
+import sys
 
 MAX_CERT_BYTES = 1_000_000
 MAX_DER_DEPTH = 32
@@ -360,3 +365,100 @@ def inspect_pem_certificates(text):
             info["line"] = text.count("\n", 0, m.start()) + 1
             results.append(info)
     return results
+
+
+def _is_reparse_point(st):
+    """Return True for Windows symlinks/junctions/reparse points."""
+    file_attrs = getattr(st, "st_file_attributes", 0)
+    reparse_flag = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x0400)
+    return bool(file_attrs & reparse_flag)
+
+
+def _read_cert_file_safely(path):
+    """Read a regular, non-symlink certificate file bounded by MAX_CERT_BYTES.
+
+    Returns (raw_bytes, None) on success, or (None, error_message) on refusal.
+    """
+    try:
+        st = os.lstat(path)
+    except OSError as exc:
+        return None, f"cannot access '{path}': {exc.strerror or exc}"
+    if stat.S_ISLNK(st.st_mode) or _is_reparse_point(st):
+        return None, f"refusing symlink or reparse point '{path}'"
+    if not stat.S_ISREG(st.st_mode):
+        return None, f"refusing non-regular file '{path}'"
+    if st.st_size > MAX_CERT_BYTES:
+        return None, f"refusing file larger than {MAX_CERT_BYTES} bytes: '{path}'"
+    flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
+    try:
+        fd = os.open(path, flags)
+    except OSError as exc:
+        return None, f"cannot open '{path}': {exc.strerror or exc}"
+    try:
+        fst = os.fstat(fd)
+        if not stat.S_ISREG(fst.st_mode) or _is_reparse_point(fst):
+            return None, f"refusing non-regular file '{path}'"
+        chunks = []
+        total = 0
+        while True:
+            chunk = os.read(fd, min(65536, MAX_CERT_BYTES + 1 - total))
+            if not chunk:
+                break
+            total += len(chunk)
+            if total > MAX_CERT_BYTES:
+                return None, f"refusing file larger than {MAX_CERT_BYTES} bytes: '{path}'"
+            chunks.append(chunk)
+    except OSError as exc:
+        return None, f"cannot read '{path}': {exc.strerror or exc}"
+    finally:
+        os.close(fd)
+    return b"".join(chunks), None
+
+
+def _inspect_bytes(raw, path):
+    """Inspect certificate bytes as PEM first (if marker present), otherwise DER."""
+    ext = os.path.splitext(path)[1].lower()
+    if b"-----BEGIN CERTIFICATE-----" in raw or ext == ".pem":
+        text = raw.decode("utf-8", errors="ignore")
+        certs = inspect_pem_certificates(text)
+        if certs:
+            return certs
+        if ext == ".pem" or b"-----BEGIN " in raw:
+            return []
+    info = parse_der_certificate(raw)
+    return [info] if info is not None else []
+
+
+def main(argv=None):
+    """CLI entry point for inspecting a single X.509 certificate file offline."""
+    parser = argparse.ArgumentParser(
+        description=(
+            "Inspect a single X.509 certificate (.pem, .der, .cer, .crt) offline "
+            "using Python's standard library only. Never parses private keys."
+        )
+    )
+    parser.add_argument("cert_path", help="Path to a .pem, .der, .cer, or .crt certificate file.")
+    parser.add_argument("--json", action="store_true", help="Emit JSON output instead of text.")
+    args = parser.parse_args(argv)
+
+    raw, err = _read_cert_file_safely(args.cert_path)
+    if err is not None:
+        print(f"error: {err}", file=sys.stderr)
+        return 2
+
+    certs = _inspect_bytes(raw, args.cert_path)
+    if not certs:
+        print(f"error: no valid X.509 certificate found in '{args.cert_path}'", file=sys.stderr)
+        return 2
+
+    if args.json:
+        print(json.dumps({"file": args.cert_path, "certificates": certs}, indent=2))
+    else:
+        for idx, info in enumerate(certs, 1):
+            prefix = f"[{idx}] " if len(certs) > 1 else ""
+            print(f"{prefix}{info['summary']}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
