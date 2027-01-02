@@ -249,6 +249,28 @@ class TestScannerCLI(unittest.TestCase):
                 {(f["rule"], f["file"], f["line"]) for f in findings},
             )
 
+    def test_go_tls13_comment_does_not_downgrade_tls12_finding(self):
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, "go12.go"), "w", encoding="utf-8") as fh:
+                fh.write(
+                    "package p\n"
+                    'import "crypto/tls"\n'
+                    "var cfg = &tls.Config{\n"
+                    "    MinVersion: tls.VersionTLS12,\n"
+                    "    // TODO: VersionTLS13\n"
+                    "}\n"
+                )
+
+            r = self._run(d, "--json")
+            self.assertEqual(r.returncode, 0, r.stderr)
+            findings = json.loads(r.stdout)["findings"]
+            tls_findings = [
+                f for f in findings
+                if f["rule"] == "tls-protocols" and f["file"] == "go12.go"
+            ]
+            self.assertTrue(tls_findings, findings)
+            self.assertNotEqual(tls_findings[0]["severity"], "INFO")
+
     def test_inline_block_comment_pq_todo_does_not_downgrade_tls_groups(self):
         with tempfile.TemporaryDirectory() as d:
             with open(os.path.join(d, "nginx.conf"), "w", encoding="utf-8") as fh:
@@ -686,6 +708,35 @@ class TestScannerCLI(unittest.TestCase):
             self.assertIn(("tls-groups", "nginx_blocks.conf"), by_rf)
             self.assertEqual(by_rf[("tls-groups", "nginx_blocks.conf")]["severity"], "HIGH")
             self.assertIn(("tls-groups-pq", "nginx_blocks.conf"), by_rf)
+
+    def test_underscore_pqc_names_are_detected(self):
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, "pqc.rs"), "w", encoding="utf-8") as fh:
+                fh.write(
+                    "use aws_lc_rs::kem::ML_KEM_768;\n"
+                    "let a = ML_DSA_65;\n"
+                    "let b = SLH_DSA_SHA2_128F;\n"
+                )
+
+            r = self._run(d, "--json")
+            self.assertEqual(r.returncode, 0, r.stderr)
+            findings = json.loads(r.stdout)["findings"]
+
+            self.assertIn("pqc-present", {f["rule"] for f in findings})
+            self.assertNotIn("kex-ecdh", {f["rule"] for f in findings})
+
+    def test_nginx_classical_first_does_not_count_as_pq_good(self):
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, "nginx.conf"), "w", encoding="utf-8") as fh:
+                fh.write("ssl_ecdh_curve X25519:P-256:X25519MLKEM768;\n")
+
+            r = self._run(d, "--json")
+            self.assertEqual(r.returncode, 0, r.stderr)
+            findings = json.loads(r.stdout)["findings"]
+            rules = {f["rule"] for f in findings}
+
+            self.assertIn("tls-groups", rules)
+            self.assertNotIn("tls-groups-pq", rules)
 
     def test_baseline_detects_swapped_second_finding_same_count(self):
         with tempfile.TemporaryDirectory() as d:
@@ -1133,6 +1184,83 @@ class TestScannerCLI(unittest.TestCase):
             self.assertIn(("tls-groups", "bad_order.go"), by_rf)
             self.assertNotIn(("tls-groups", "good_order.go"), by_rf)
             self.assertIn(("tls-groups-pq", "good_order.go"), by_rf)
+
+    def test_quoted_pq_mentions_do_not_suppress_classical_kex(self):
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, "quoted_todo.py"), "w", encoding="utf-8") as fh:
+                fh.write(
+                    'log = "TODO: add Kyber later"; kex = "X25519"\n'
+                )
+
+            with open(os.path.join(d, "quoted_across_blanks.py"), "w", encoding="utf-8") as fh:
+                fh.write(
+                    'note = "we evaluated ML-KEM last year"\n'
+                    "\n"
+                    'kex = "X25519"\n'
+                    "\n"
+                    'other = "x25519mlkem768"\n'
+                )
+
+            r = self._run(d, "--json")
+            self.assertEqual(r.returncode, 0, r.stderr)
+            findings = json.loads(r.stdout)["findings"]
+            by_file = {
+                f["file"]: f
+                for f in findings
+                if f["rule"] == "kex-ecdh"
+            }
+
+            self.assertIn("quoted_todo.py", by_file)
+            self.assertIn("quoted_across_blanks.py", by_file)
+            self.assertEqual(by_file["quoted_todo.py"]["line"], 1)
+            self.assertEqual(by_file["quoted_across_blanks.py"]["line"], 3)
+
+    def test_unrelated_go_pq_reference_does_not_suppress_dynamic_tls_groups(self):
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, "dc.go"), "w", encoding="utf-8") as fh:
+                fh.write(
+                    "package p\n"
+                    'import "crypto/tls"\n'
+                    "var pq = tls.X25519MLKEM768\n"
+                    "var defaultCurves = []tls.CurveID{tls.X25519}\n"
+                    "var c = &tls.Config{CurvePreferences: defaultCurves}\n"
+                )
+
+            r = self._run(d, "--json")
+            self.assertEqual(r.returncode, 0, r.stderr)
+            findings = json.loads(r.stdout)["findings"]
+            self.assertIn(
+                ("tls-groups", "dc.go"),
+                {(f["rule"], f["file"]) for f in findings},
+            )
+
+    def test_tls_group_ordering_for_additional_directives(self):
+        cases = {
+            "ssl_conf.conf": "ssl_conf_command Groups X25519:P-256:X25519MLKEM768\n",
+            "openssl_conf.conf": "SSLOpenSSLConfCmd Groups X25519:P-256:X25519MLKEM768\n",
+            "ecdh_curve.conf": "ecdhCurve = X25519:P-256:X25519MLKEM768\n",
+            "ecdh_curves.conf": "ecdh_curves X25519:P-256:X25519MLKEM768\n",
+            "curves.conf": "curves X25519 P-256 X25519MLKEM768\n",
+        }
+        with tempfile.TemporaryDirectory() as d:
+            for filename, content in cases.items():
+                with open(os.path.join(d, filename), "w", encoding="utf-8") as fh:
+                    fh.write(content)
+
+            r = self._run(d, "--json")
+            self.assertEqual(r.returncode, 0, r.stderr)
+            findings = json.loads(r.stdout)["findings"]
+            rules_by_file = {
+                filename: {
+                    f["rule"] for f in findings if f["file"] == filename
+                }
+                for filename in cases
+            }
+
+            for filename in cases:
+                with self.subTest(filename=filename):
+                    self.assertIn("tls-groups", rules_by_file[filename])
+                    self.assertNotIn("tls-groups-pq", rules_by_file[filename])
 
     def test_inventory_filter_parity_gitignore_exclude_diff(self):
         with tempfile.TemporaryDirectory() as d:
