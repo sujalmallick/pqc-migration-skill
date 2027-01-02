@@ -55,7 +55,7 @@ DOCKER_FILES = ["Dockerfile*", "*.dockerfile", "Containerfile*", "docker-compose
 RULES = [
     # ---- Key exchange (HNDL: highest priority) ----
     ("kex-ecdh", "key-exchange", "HIGH",
-     r"(\b(?:createECDH|createDiffieHellman|ECDiffieHellman(?:Cng|OpenSsl)?|X25519|x25519|x25519_dalek|dh\.generate_parameters|KeyAgreement\.getInstance)\b|(?<!\.)\bECDH\b|crypto/ecdh|\becdh\.(?:P256|P384|P521)\(\)|\bcrypto\.diffieHellman\b|aws_lc_rs::(?:agreement|kem)|ring::agreement|(?:P256|P384|P521|Curve25519)\.KeyAgreement\b|\bopenssl\s+dhparam\b|\bffdhe(?:2048|3072|4096|6144|8192)\b)",
+     r"(\b(?:createECDH|createDiffieHellman|ECDiffieHellman(?:Cng|OpenSsl)?|X25519|x25519|x25519_dalek|dh\.generate_parameters|KeyAgreement\.getInstance)\b|(?<!\.)\bECDH\b|crypto/ecdh|\becdh\.(?:P256|P384|P521)\(\)|\bcrypto\.diffieHellman\b|aws_lc_rs::agreement|ring::agreement|(?:P256|P384|P521|Curve25519)\.KeyAgreement\b|\bopenssl\s+dhparam\b|\bffdhe(?:2048|3072|4096|6144|8192)\b)",
      "Classical key agreement. Use a hybrid (X25519MLKEM768) or ML-KEM instead.", None),
     ("tls-groups", "key-exchange", "HIGH",
      r"(ssl_ecdh_curve|\bssl_dhparam\b|ssl_conf_command\s+Groups|SSLOpenSSLConfCmd\s+Groups|ecdhCurve|ecdh_curves|CurvePreferences|curvePreferences|supported_groups|^\s*curves\s+[A-Za-z0-9:_-]+|\bcurves\s+(?:X25519|P-256|P-384|P-521|prime256v1|secp\d+r\d|ffdhe\d+|X448)\b)",
@@ -159,12 +159,12 @@ RULES = [
 
     # ---- PQC already present (good news) ----
     ("pqc-present", "pqc-present", "INFO",
-     r"(ML-?KEM|MLKEM|Kyber|ML-?DSA|Dilithium|SLH-?DSA|SPHINCS|X25519MLKEM768|SecP256r1MLKEM768|SecP384r1MLKEM1024|mlkem768x25519|ssh-mldsa44-ed25519|liboqs|oqs-provider|crypto/mlkem|crypto/mldsa|crypto/hpke|pqcrypto|\bHQC\b)",
+     r"(ML[_-]?KEM|MLKEM|Kyber|ML[_-]?DSA|Dilithium|SLH[_-]?DSA|SPHINCS|X25519MLKEM768|SecP256r1MLKEM768|SecP384r1MLKEM1024|mlkem768x25519|ssh-mldsa44-ed25519|liboqs|oqs-provider|crypto/mlkem|crypto/mldsa|crypto/hpke|pqcrypto|\bHQC\b)",
      "Post-quantum crypto already referenced here.", None),
 ]
 
-PQ_LINE = re.compile(r"ML-?KEM|MLKEM|Kyber|\bHQC\b", re.IGNORECASE)
-TLS13_LINE = re.compile(r"TLSv?1[._]3|TLS13|\b1\.3\b|tls1\.3", re.IGNORECASE)
+PQ_LINE = re.compile(r"ML[_-]?KEM|MLKEM|Kyber|ML[_-]?DSA|SLH[_-]?DSA|\bHQC\b", re.IGNORECASE)
+TLS13_LINE = re.compile(r"TLSv?1[._]3(?![.\d])|TLS13(?![A-Za-z0-9_])|\btls1\.3(?![.\d])", re.IGNORECASE)
 _TLS13_DISABLE_RX = re.compile(r"\b(?:(?:SSL_)?OP_NO_TLSv1_3|no-tlsv13)\b", re.IGNORECASE)
 TLS_LABEL_MAP_LINE = re.compile(r"""\btls\.VersionTLS1[012]\s*:\s*["']TLSv?1""")
 _GO_STRUCT_TAG_LINE = re.compile(r"\bstring\s+`[^`]*(?:flag|cfg|json|yaml):")
@@ -228,7 +228,7 @@ COMPILED = [(i, c, s, re.compile(p, re.IGNORECASE if i in {"tls-protocols", "old
 # Lowercase literal substrings guaranteed to appear in any match for each rule (fast C-level prefilter).
 _RULE_KEYWORDS = {
     "kex-ecdh": ("ecdh", "diffiehellman", "x25519", "dh.generate_parameters", "keyagreement.getinstance",
-                 "aws_lc_rs::agreement", "aws_lc_rs::kem", "ring::agreement", ".keyagreement",
+                 "aws_lc_rs::agreement", "ring::agreement", ".keyagreement",
                  "dhparam", "ffdhe2048", "ffdhe3072", "ffdhe4096", "ffdhe6144", "ffdhe8192"),
     "deprecated-dh": ("modp768", "modp1024", "modp1536", "modp2048s224", "modp2048s256",
                       "dh_group", "dhgroup", "modp_group", "modpgroup", "pfs_group", "pfsgroup",
@@ -291,8 +291,10 @@ _RULE_KEYWORDS = {
     "backup-upload": ("pg_dump", "mysqldump", "mongodump", "azcopy", "aws", "az", "gsutil",
                       "rclone", "restic", "borg", "upload_file", "put_object",
                       "blobserviceclient", "minio", "@azure/storage-blob", "@google-cloud/storage"),
-    "pqc-present": ("ml-kem", "mlkem", "kyber", "ml-dsa", "mldsa", "dilithium", "slh-dsa",
-                    "slhdsa", "sphincs", "liboqs", "oqs-provider", "crypto/hpke", "pqcrypto", "hqc"),
+    "pqc-present": ("ml-kem", "ml_kem", "mlkem", "kyber",
+                    "ml-dsa", "ml_dsa", "mldsa", "dilithium",
+                    "slh-dsa", "slh_dsa", "slhdsa", "sphincs",
+                    "liboqs", "oqs-provider", "crypto/hpke", "pqcrypto", "hqc"),
 }
 
 _CRED_KEYWORDS = (
@@ -1356,19 +1358,30 @@ def scan(
                     ):
                         continue
                     if cur_rid in PQ_SUPPRESS:
-                        if line_is_pq is None:
+                        if line_is_pq is None or cur_rid == "tls-groups":
                             line_is_pq = bool(PQ_LINE.search(line_code))
+                            if cur_rid == "tls-groups" and line_is_pq:
+                                match = re.search(r"\bssl_ecdh_curve\s+([^;#]+)", line_code, re.IGNORECASE)
+                                if match:
+                                    first_group = re.split(r"[:,\s]+", match.group(1).strip())[0]
+                                    line_is_pq = bool(PQ_LINE.search(first_group))
                             if not line_is_pq and is_yaml and line_code.rstrip().endswith(":") and lineno < len(file_lines):
                                 if code_lines is None:
                                     code_lines = [_strip_comment_text(ln) for ln in file_lines]
                                 if _yaml_first_list_item_is_pq(code_lines, lineno):
                                     line_is_pq = True
-                            if not line_is_pq and not is_yaml and file_has_pq_default and not line_code.rstrip().endswith(";"):
+                            if (
+                                not line_is_pq
+                                and (cur_rid != "tls-groups" or is_go)
+                                and not is_yaml
+                                and file_has_pq_default
+                                and not line_code.rstrip().endswith(";")
+                            ):
                                 if pq_check_lines is None:
                                     if code_lines is None:
                                         code_lines = [_strip_comment_text(ln) for ln in file_lines]
                                     pq_check_lines = [_strip_quoted_strings(ln) for ln in code_lines] if is_go else code_lines
-                                if _window_has_pq(pq_check_lines, lineno - 1) or (cur_rid == "tls-groups" and "defaultCurves" in line_code):
+                                if _window_has_pq(pq_check_lines, lineno - 1):
                                     line_is_pq = True
                         if line_is_pq:
                             if cur_rid == "tls-groups":

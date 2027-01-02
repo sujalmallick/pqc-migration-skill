@@ -687,6 +687,35 @@ class TestScannerCLI(unittest.TestCase):
             self.assertEqual(by_rf[("tls-groups", "nginx_blocks.conf")]["severity"], "HIGH")
             self.assertIn(("tls-groups-pq", "nginx_blocks.conf"), by_rf)
 
+    def test_underscore_pqc_names_are_detected(self):
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, "pqc.rs"), "w", encoding="utf-8") as fh:
+                fh.write(
+                    "use aws_lc_rs::kem::ML_KEM_768;\n"
+                    "let a = ML_DSA_65;\n"
+                    "let b = SLH_DSA_SHA2_128F;\n"
+                )
+
+            r = self._run(d, "--json")
+            self.assertEqual(r.returncode, 0, r.stderr)
+            findings = json.loads(r.stdout)["findings"]
+
+            self.assertIn("pqc-present", {f["rule"] for f in findings})
+            self.assertNotIn("kex-ecdh", {f["rule"] for f in findings})
+
+    def test_nginx_classical_first_does_not_count_as_pq_good(self):
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, "nginx.conf"), "w", encoding="utf-8") as fh:
+                fh.write("ssl_ecdh_curve X25519:P-256:X25519MLKEM768;\n")
+
+            r = self._run(d, "--json")
+            self.assertEqual(r.returncode, 0, r.stderr)
+            findings = json.loads(r.stdout)["findings"]
+            rules = {f["rule"] for f in findings}
+
+            self.assertIn("tls-groups", rules)
+            self.assertNotIn("tls-groups-pq", rules)
+
     def test_baseline_detects_swapped_second_finding_same_count(self):
         with tempfile.TemporaryDirectory() as d:
             src = os.path.join(d, "app.py")
