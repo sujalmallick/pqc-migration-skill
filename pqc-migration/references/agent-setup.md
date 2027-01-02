@@ -64,9 +64,51 @@ Skip `selftest.py` on repeat audits once this skill version is verified in the c
 | **Roo Code** | `/pqc-scan`, `/pqc-tls`, `/pqc-expand` | `.roo/commands/` / `~/.roo/commands/` | `.roo/commands/*.md` files only | Format verified (Roo Code docs); not live-invoked |
 | **OpenCode** | `/pqc-scan`, `/pqc-tls`, `/pqc-expand` | `.opencode/commands/` / `~/.config/opencode/commands/` | `.opencode/commands/*.md` files only | Format verified (`opencode.ai` docs); not live-invoked |
 
-Install into a project (or pass `--global` for user home, `--dry-run` to preview, `--force` to overwrite):
+Install into a project (or pass `--global` to use the user's home directory):
 
-    python scripts/install_commands.py --agent all --dest /path/to/project
-    python scripts/install_commands.py --agent codex --global --dry-run
+```bash
+# Preview installation for all supported agents
+python scripts/install_commands.py --agent all --dest /path/to/project --dry-run
 
-> **Prerequisite for command-only installs:** For every agent except Codex and Antigravity (`--agent codex` and `--agent antigravity`, which copy the full skill bundle), `install_commands.py` installs **only** the slash-command files. Ensure the `pqc-migration/` skill folder (`SKILL.md`, `scripts/`, `references/`) is also installed in your project or global skills folder (see the table above) so the slash command can locate `SKILL.md` and `scripts/*.py`.
+# Install for one agent into a project
+python scripts/install_commands.py --agent codex --dest /path/to/project
+
+# Install into the user-level configuration directory
+python scripts/install_commands.py --agent codex --global
+
+# Preview which managed files are installed
+python scripts/install_commands.py --agent codex --dest /path/to/project --list
+
+# Preview uninstall actions without deleting files
+python scripts/install_commands.py --agent codex --dest /path/to/project --uninstall --dry-run
+
+# Uninstall managed files for one agent
+python scripts/install_commands.py --agent codex --dest /path/to/project --uninstall
+
+# Overwrite existing command files during installation
+python scripts/install_commands.py --agent codex --dest /path/to/project --force
+```
+
+### Installer options
+
+| Option | Purpose |
+|---|---|
+| `--agent NAME` | Select an agent from the supported choices, or `all`. Required for every operation. |
+| `--dest PATH` | Specify the project directory. Defaults to the current directory; ignored with `--global`. |
+| `--global` | Use the user's home directory and the agent's global installation location. |
+| `--dry-run` | Preview installation or uninstall actions without writing or deleting files. |
+| `--force` | Overwrite existing files during installation. Cannot be combined with `--list` or `--uninstall`. |
+| `--list` | List managed files currently installed for the selected agent. Does not modify files. |
+| `--uninstall` | Remove managed files for the selected agent. Combine with `--dry-run` to preview removal first. |
+
+`--list` and `--uninstall` are mutually exclusive. Run them separately for each operation. Use `--agent all` to apply the selected operation to all supported agents.
+
+### Safety notes
+
+- **Preview first:** Run `--uninstall --dry-run` before an uninstall to review the proposed removals.
+- **Managed files only:** Uninstall removes only files recognized by the installer as managed files; it does not intentionally remove unrelated user files or directories.
+- **Path validation:** The installer checks source and destination paths for unsafe reparse points, such as symlinks or junctions, and refuses unsafe paths.
+- **Existing files:** Installation skips existing files unless `--force` is specified.
+- **Global operations:** Use `--global` carefully because it targets user-level agent configuration rather than the current project.
+
+> **Prerequisite for command-only installs:** For every agent except Codex and Antigravity (`--agent codex` and `--agent antigravity`, which copy the full skill bundle), `install_commands.py` installs **only** the slash-command files. Ensure the `pqc-migration/` skill folder (`SKILL.md`, `scripts/`, and `references/`) is also installed in your project or global skills folder (see the table above) so slash commands can locate `SKILL.md` and `scripts/*.py`.

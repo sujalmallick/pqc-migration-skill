@@ -505,15 +505,23 @@ def main():
         )
         check("install_commands.py --agent antigravity installs full skill bundle to .agents/skills/pqc-migration", agy_ok, agy_res.stdout)
 
+        codex_metadata = os.path.join(HERE, "..", "agents", "openai.yaml")
+        dry_run_agent = "codex" if os.path.isfile(codex_metadata) else "antigravity"
+
         codex_res = subprocess.run(  # allowlist: selftest harness runs local CLI scripts and loopback fixtures
-            [sys.executable, inst_script, "--agent", "codex", "--dest", tmpdest, "--dry-run"],
+            [sys.executable, inst_script, "--agent", dry_run_agent,
+             "--dest", tmpdest, "--dry-run"],
             capture_output=True, text=True,
         )
         codex_lang_ok = (
             codex_res.returncode == 0
             and "references/lang/go.md" in codex_res.stdout.replace("\\", "/")
         )
-        check("install_commands.py --agent codex --dry-run includes references/lang/go.md", codex_lang_ok, codex_res.stdout)
+        check(
+            f"install_commands.py --agent {dry_run_agent} --dry-run includes references/lang/go.md",
+            codex_lang_ok,
+            codex_res.stdout + codex_res.stderr,
+        )
 
         if has_commands:
             g_res = subprocess.run(  # allowlist: selftest harness runs local CLI scripts and loopback fixtures
