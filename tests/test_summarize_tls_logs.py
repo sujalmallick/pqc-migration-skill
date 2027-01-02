@@ -5,6 +5,7 @@ import os
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCRIPTS_DIR = os.path.join(ROOT, "pqc-migration", "scripts")
@@ -183,6 +184,36 @@ class TestSummarizeTlsLogs(unittest.TestCase):
                     rc = summarize_tls_logs.main([link_path])
                 self.assertEqual(rc, 2)
                 self.assertIn("symlink", err.getvalue())
+
+    def test_read_log_safely_bounds_read_and_checks_all_bytes(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "a.log")
+
+            def write(data):
+                with open(path, "wb") as fh:
+                    fh.write(data)
+
+            # Positive: a file of exactly max_bytes is accepted.
+            write(b"X25519\n" * 600)
+            lines = summarize_tls_logs.read_log_safely(path, max_bytes=4200)
+            self.assertEqual(len(lines), 600)
+
+            # Positive: a very large limit must not be preallocated.
+            lines = summarize_tls_logs.read_log_safely(path, max_bytes=10**19)
+            self.assertEqual(len(lines), 600)
+
+            # Negative: file grows after the size check (stale getsize result),
+            # with limits both above and below the 2,048-byte head.
+            for limit in (10, 2048, 4199):
+                with self.subTest(limit=limit):
+                    with mock.patch("os.path.getsize", return_value=0):
+                        with self.assertRaisesRegex(ValueError, "--max-bytes"):
+                            summarize_tls_logs.read_log_safely(path, max_bytes=limit)
+
+            # Negative: NUL byte after the first 2,048 bytes.
+            write(b"X25519\n" * 400 + b"\x00\n")
+            with self.assertRaisesRegex(ValueError, "binary"):
+                summarize_tls_logs.read_log_safely(path)
 
     def test_skips_overlong_lines(self):
         overlong = "A" * (summarize_tls_logs.MAX_LINE_LEN + 50) + " ssl_curve=X25519"
