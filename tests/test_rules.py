@@ -197,6 +197,13 @@ class TestRules(unittest.TestCase):
         cs_neg, _ = scan_repo.scan(os.path.join(FIXTURES_DIR, "codesign", "neg"), [])
         self.assertNotIn("codesign", [f["rule"] for f in cs_neg if f["file"] == "cosign_verify.sh"])
 
+    def test_rsa_sign_matches_dotnet_signature_padding(self):
+        pos_findings, _ = scan_repo.scan(os.path.join(FIXTURES_DIR, "rsa-sign", "pos"), [])
+        lines = [f["lines"] for f in pos_findings if f["file"] == "RsaSignaturePadding.cs" and f["rule"] == "rsa-sign"]
+        self.assertEqual(lines, [[3, 4, 5]], "RSASignaturePadding.Pkcs1 / .Pss not flagged as rsa-sign")
+        neg_findings, _ = scan_repo.scan(os.path.join(FIXTURES_DIR, "rsa-sign", "neg"), [])
+        self.assertNotIn("rsa-sign", [f["rule"] for f in neg_findings if f["file"] == "RsaEncryptionPadding.cs"])
+
     def test_rsa_sign_matches_pycryptodome_signature_modules(self):
         pos_findings, _ = scan_repo.scan(os.path.join(FIXTURES_DIR, "rsa-sign", "pos"), [])
         self.assertIn("rsa-sign", [f["rule"] for f in pos_findings if f["file"] == "py_pycryptodome.py"])
