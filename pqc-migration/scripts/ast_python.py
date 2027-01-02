@@ -294,6 +294,34 @@ def _inspect_call_config_source(node, aliases, origins, line_sources):
             _record_config_source(line_sources, node.lineno, _expr_origin(node.args[2], origins, aliases))
 
 
+_PKCS1V15_MODULE = "cryptography.hazmat.primitives.asymmetric.padding"
+_PKCS1V15_METHOD_RULES = {
+    "encrypt": "rsa-encrypt",
+    "decrypt": "rsa-encrypt",
+    "sign": "rsa-sign",
+    "verify": "rsa-sign",
+}
+
+
+def _pkcs1v15_rule_for_call(node, aliases):
+    """PKCS1v15 padding is used for both RSA encryption and signing, so the
+    enclosing method decides the rule: encrypt/decrypt -> rsa-encrypt,
+    sign/verify -> rsa-sign. Returns the rule id or None."""
+    if not isinstance(node.func, ast.Attribute):
+        return None
+    rid = _PKCS1V15_METHOD_RULES.get(node.func.attr)
+    if not rid:
+        return None
+    # Only a direct argument counts: PKCS1v15() nested inside another call
+    # (e.g. encrypt(make(padding.PKCS1v15()))) is not this method's padding.
+    for arg in list(node.args) + [kw.value for kw in node.keywords]:
+        if isinstance(arg, ast.Call):
+            dotted = _resolve_dotted(arg.func)
+            if dotted and _expand_dotted(dotted, aliases) == _PKCS1V15_MODULE + ".PKCS1v15":
+                return rid
+    return None
+
+
 def _walk_scope(stmts, parent_aliases, hits, edges, seen_hits, seen_edges, parent_origins=None, line_sources=None):
     """Analyze a scope with its own copy of aliases and variable origins so siblings do not collide."""
     aliases = dict(parent_aliases)
@@ -338,6 +366,17 @@ def _walk_scope(stmts, parent_aliases, hits, edges, seen_hits, seen_edges, paren
                 dotted = _resolve_dotted(node)
             else:
                 dotted = None
+            if isinstance(node, ast.Call):
+                pkcs1_rid = _pkcs1v15_rule_for_call(node, aliases)
+                if pkcs1_rid:
+                    key = (pkcs1_rid, node.lineno)
+                    if key not in seen_hits:
+                        seen_hits.add(key)
+                        hits.append((pkcs1_rid, node.lineno, _PKCS1V15_MODULE + ".PKCS1v15"))
+                    edge = (_PKCS1V15_MODULE, "PKCS1v15", pkcs1_rid, node.lineno)
+                    if edge not in seen_edges:
+                        seen_edges.add(edge)
+                        edges.append(edge)
             if dotted:
                 expanded = _expand_dotted(dotted, aliases)
                 if "." in expanded:

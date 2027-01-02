@@ -3,6 +3,7 @@
 ## Unreleased
 - **PQC detection and TLS group ordering (`scan_repo.py`, `#382`)**:
   - Detect underscore-separated PQC identifiers (`ML_KEM`, `ML_DSA`, `SLH_DSA`), avoid misclassifying `aws_lc_rs::kem` as classical ECDH, and correct TLS group ordering and suppression so classical-first Nginx configurations are not reported as correctly configured PQ hybrid groups while preserving correctly ordered Go `CurvePreferences` findings.
+- **Scanner recall (`scan_repo.py`, `ast_python.py`)**: detect Python `cryptography` `padding.PKCS1v15()` in `encrypt()`/`decrypt()` calls as `rsa-encrypt` (regex + AST, method-aware so `sign()`/`verify()` stay `rsa-sign`), with pos/neg fixtures (#358).
 - **Benchmark manifest validation (`benchmarks/run_scanner_bench.py`, `#465`)**:
   - Reject empty embedded URL credentials and malformed ports/authorities; match cached clone commits case-insensitively.
 - **CSV scanner output (`scan_repo.py`, `#447`)**:

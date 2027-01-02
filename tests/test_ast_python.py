@@ -44,6 +44,33 @@ class TestAstPython(unittest.TestCase):
             ("cryptography.hazmat.primitives.asymmetric.rsa", "generate_private_key", "rsa-keygen", 2),
         )
 
+    def test_pkcs1v15_rule_depends_on_enclosing_method(self):
+        src = (
+            "from cryptography.hazmat.primitives import hashes\n"
+            "from cryptography.hazmat.primitives.asymmetric import padding\n"
+            "ct = pub.encrypt(msg, padding.PKCS1v15())\n"
+            "pt = priv.decrypt(ct, padding.PKCS1v15())\n"
+            "sig = priv.sign(msg, padding.PKCS1v15(), hashes.SHA256())\n"
+            "pub.verify(sig, msg, padding.PKCS1v15(), hashes.SHA256())\n"
+        )
+        ok, _, hits, edges = ast_python.analyze_python(src)
+        self.assertTrue(ok)
+        by_line = {lineno: rid for rid, lineno, _ in hits}
+        self.assertEqual(by_line[3], "rsa-encrypt")
+        self.assertEqual(by_line[4], "rsa-encrypt")
+        self.assertEqual(by_line[5], "rsa-sign")
+        self.assertEqual(by_line[6], "rsa-sign")
+        self.assertTrue(any(e[1] == "PKCS1v15" and e[2] == "rsa-encrypt" for e in edges))
+
+    def test_pkcs1v15_nested_in_another_call_is_not_direct_padding(self):
+        src = (
+            "from cryptography.hazmat.primitives.asymmetric import padding\n"
+            "ct = pub.encrypt(msg, make(padding.PKCS1v15()))\n"
+        )
+        ok, _, hits, _ = ast_python.analyze_python(src)
+        self.assertTrue(ok)
+        self.assertNotIn("rsa-encrypt", {rid for rid, _, _ in hits})
+
     def test_skips_docstring_false_positives_and_falls_back_on_syntax_error(self):
         with tempfile.TemporaryDirectory() as d:
             with open(os.path.join(d, "docs_only.py"), "w", encoding="utf-8") as fh:
