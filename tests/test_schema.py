@@ -62,6 +62,33 @@ class TestSchema(unittest.TestCase):
             self.assertIn("skill_version", stdout_data)
             self.assertEqual(stdout_data, file_data)
 
+    def test_csv_schema_contract_and_json_version_unchanged(self):
+        expected_columns = [
+            "rule", "category", "severity", "confidence", "path_type",
+            "config_source", "file", "line", "count", "snippet", "note",
+        ]
+        with tempfile.TemporaryDirectory() as d:
+            csv_proc = subprocess.run(
+                [sys.executable, SCAN_SCRIPT, SAMPLE_REPO, "--csv"],
+                capture_output=True, text=True, timeout=30,
+            )
+            self.assertEqual(csv_proc.returncode, 0, csv_proc.stderr)
+
+            import csv
+            import io
+
+            reader = csv.DictReader(io.StringIO(csv_proc.stdout))
+            self.assertEqual(reader.fieldnames, expected_columns)
+            rows = list(reader)
+            self.assertTrue(rows)
+
+            json_proc = subprocess.run(
+                [sys.executable, SCAN_SCRIPT, SAMPLE_REPO, "--json"],
+                capture_output=True, text=True, timeout=30,
+            )
+            self.assertEqual(json_proc.returncode, 0, json_proc.stderr)
+            self.assertEqual(json.loads(json_proc.stdout)["schema_version"], 1)
+
     def test_sarif_schema_contract(self):
         proc = subprocess.run(
             [sys.executable, SCAN_SCRIPT, SAMPLE_REPO, "--sarif", "--fail-on", "HIGH"],

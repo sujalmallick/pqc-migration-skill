@@ -135,7 +135,7 @@ Command-only installs still need the `pqc-migration/` skill folder (`SKILL.md`, 
 <details markdown="1">
 <summary>Output formats, CI baselines &amp; diffs</summary>
 
-Stdout modes (`--full`, `--json`, `--sarif`, `--cbom`, `--graph`) are mutually exclusive:
+Stdout modes (`--full`, `--json`, `--csv`, `--sarif`, `--cbom`, `--graph`) are mutually exclusive:
 
 ```bash
 # Per-rule file list with redacted snippets (optional --max-per-rule N)
@@ -143,6 +143,7 @@ pqc-scan . --full
 
 # Machine-readable outputs
 pqc-scan . --json
+pqc-scan . --csv
 pqc-scan . --sarif
 pqc-scan . --cbom
 pqc-scan . --graph --graph-format mermaid
@@ -153,7 +154,11 @@ pqc-scan . --graph --graph-format mermaid --graph-bucket "DO NOW,PLAN LATER" --g
 
 # Combine multiple file outputs in one scan pass
 pqc-scan . --json-out out/pqc.json --cbom-out out/cbom.json --graph-out out/graph.mmd --sarif-out out/pqc.sarif
+
+# Save CSV output to a file
+python pqc-migration/scripts/scan_repo.py . --csv-out out/pqc.csv
 ```
+`--csv` writes CSV to stdout and cannot be combined with another stdout mode. `--csv-out PATH` writes CSV to a file and can be combined with a stdout mode or other supported file outputs. CSV cells beginning with formula-triggering characters are escaped to reduce spreadsheet formula-injection risk.
 
 Incremental CI gates (`--baseline` and `--write-baseline` are mutually exclusive):
 

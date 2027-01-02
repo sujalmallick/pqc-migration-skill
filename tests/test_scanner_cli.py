@@ -2,6 +2,8 @@ import json
 import os
 import subprocess
 import sys
+import csv
+import io
 import tempfile
 import unittest
 
@@ -1377,6 +1379,59 @@ class TestScannerCLI(unittest.TestCase):
             findings, _ = scan_repo.scan(d, [])
             self.assertFalse(any(f["rule"] == "jwt-sig" for f in findings), findings)
 
+    def test_csv_output_has_deterministic_columns(self):
+        expected_columns = [
+            "rule", "category", "severity", "confidence", "path_type",
+            "config_source", "file", "line", "count", "snippet", "note",
+        ]
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, "app.js"), "w", encoding="utf-8") as fh:
+                fh.write("jwt.sign(p, k, { algorithm: 'RS256' });\n")
+
+            result = self._run(d, "--csv")
+            self.assertEqual(result.returncode, 0, result.stderr)
+
+            rows = list(csv.DictReader(io.StringIO(result.stdout, newline="")))
+            self.assertEqual(
+                next(csv.reader(io.StringIO(result.stdout))),
+                expected_columns,
+            )
+            self.assertTrue(rows)
+            self.assertIn("app.js", rows[0]["file"])
+
+    def test_csv_out_writes_csv_file(self):
+        with tempfile.TemporaryDirectory() as d:
+            repo = os.path.join(d, "repo")
+            os.makedirs(repo)
+            with open(os.path.join(repo, "app.js"), "w", encoding="utf-8") as fh:
+                fh.write("jwt.sign(p, k, { algorithm: 'RS256' });\n")
+
+            output_path = os.path.join(d, "reports", "findings.csv")
+            result = self._run(repo, "--csv-out", output_path)
+            self.assertEqual(result.returncode, 0, result.stderr)
+
+            with open(output_path, encoding="utf-8", newline="") as fh:
+                rows = list(csv.DictReader(fh))
+            self.assertTrue(rows)
+            self.assertEqual(rows[0]["file"], "app.js")
+
+    def test_csv_is_mutually_exclusive_with_json(self):
+        with tempfile.TemporaryDirectory() as d:
+            result = self._run(d, "--csv", "--json")
+            self.assertEqual(result.returncode, 2)
+            self.assertIn("not allowed with argument", result.stderr)
+
+    def test_csv_formula_injection_escaping(self):
+        from scan_repo import _csv_safe_cell
+
+        for prefix in ("=", "+", "-", "@", "\t", "\r"):
+            with self.subTest(prefix=repr(prefix)):
+                value = prefix + "formula"
+                self.assertEqual(_csv_safe_cell(value), "'" + value)
+
+        self.assertEqual(_csv_safe_cell("normal text"), "normal text")
+        self.assertEqual(_csv_safe_cell(None), "")
+        self.assertEqual(_csv_safe_cell(123), 123)
 
 if __name__ == "__main__":
     unittest.main()

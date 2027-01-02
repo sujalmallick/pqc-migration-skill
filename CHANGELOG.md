@@ -1,6 +1,10 @@
 # Changelog
 
 ## Unreleased
+- **Benchmark manifest validation (`benchmarks/run_scanner_bench.py`, `#465`)**:
+  - Reject empty embedded URL credentials and malformed ports/authorities; match cached clone commits case-insensitively.
+- **CSV scanner output (`scan_repo.py`, `#447`)**:
+  - Add mutually exclusive `--csv` stdout output and combinable `--csv-out PATH` file export with deterministic columns and formula-injection escaping; preserve existing JSON schema and golden snapshots.
 - **Dependency graph filters (`graph.py`, `scan_repo.py`) (`#448`)**:
   - Add `--graph-bucket` (repeatable or comma-separated) and `--graph-min-risk <0-100>` to limit `--graph` / `--graph-out` to matching findings plus the imports and libraries of their files. Unknown buckets and out-of-range scores exit with code 2; output without these flags is unchanged.
 - **Cross-line Python `config_source` tracking (`ast_python.py`, `scan_repo.py`)**:

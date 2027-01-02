@@ -385,5 +385,54 @@ class TestInstallCommands(unittest.TestCase):
                             os.path.join(installed, source_folder, filename)
                         ))
 
+    def _install_command_source(self, src, dest):
+        stderr = io.StringIO()
+        with mock.patch.dict(install_commands.AGENT_SPECS["claude"], {"src": src}):
+            with contextlib.redirect_stderr(stderr), contextlib.redirect_stdout(io.StringIO()):
+                rc = install_commands.install_for_agent(
+                    "claude", dest, use_global=False, dry_run=False, force=False
+                )
+        return rc, stderr.getvalue()
+
+    def test_command_only_skips_os_junk_and_pyc(self):
+        with tempfile.TemporaryDirectory() as src, tempfile.TemporaryDirectory() as dest:
+            for name in ("keep.md", ".DS_Store", "Thumbs.db", "ignored.pyc"):
+                with open(os.path.join(src, name), "w", encoding="utf-8") as fh:
+                    fh.write("x")
+            rc, err = self._install_command_source(src, dest)
+            self.assertEqual(rc, 0, err)
+            self.assertEqual(os.listdir(os.path.join(dest, ".claude", "commands")), ["keep.md"])
+
+    def test_command_only_symlinked_source_dir_rejected(self):
+        with tempfile.TemporaryDirectory() as root, tempfile.TemporaryDirectory() as dest:
+            real = os.path.join(root, "real")
+            link = os.path.join(root, "link")
+            os.makedirs(real)
+            with open(os.path.join(real, "keep.md"), "w", encoding="utf-8") as fh:
+                fh.write("x")
+            try:
+                os.symlink(real, link, target_is_directory=True)
+            except (OSError, NotImplementedError) as exc:
+                self.skipTest(f"directory symlink creation unavailable: {exc}")
+            rc, err = self._install_command_source(link, dest)
+            self.assertEqual(rc, 2)
+            self.assertIn("refusing symlink source directory", err)
+            self.assertEqual(os.listdir(dest), [])
+
+    def test_command_only_bad_source_file_copies_nothing(self):
+        with tempfile.TemporaryDirectory() as src, tempfile.TemporaryDirectory() as dest:
+            for name in ("a.md", "b.md"):
+                with open(os.path.join(src, name), "w", encoding="utf-8") as fh:
+                    fh.write("x")
+            bad = os.path.join(src, "b.md")
+            with mock.patch.object(
+                install_commands, "_is_reparse_point", side_effect=lambda p: p == bad
+            ):
+                rc, err = self._install_command_source(src, dest)
+            self.assertEqual(rc, 2)
+            self.assertIn("refusing symlink source file", err)
+            self.assertEqual(os.listdir(dest), [])
+
+
 if __name__ == "__main__":
     unittest.main()

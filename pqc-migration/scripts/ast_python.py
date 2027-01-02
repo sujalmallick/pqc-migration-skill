@@ -1,17 +1,21 @@
 #!/usr/bin/env python3
 """Stdlib AST analyzer for Python files: resolves aliases, skips docstrings, collects import->call edges, and tracks per-scope config_source."""
 import ast
+import io
 import re
+import tokenize
 
 _IMPORT_RULES = {
     "Crypto.PublicKey.RSA": ("rsa-keygen", "Crypto.PublicKey.RSA"),
     "Crypto.PublicKey.ECC": ("ecc-keygen", "Crypto.PublicKey.ECC"),
+    "Crypto.PublicKey.DSA": ("dsa-keygen", "Crypto.PublicKey.DSA"),
     "Crypto.Signature.pkcs1_15": ("rsa-sign", "Crypto.Signature.pkcs1_15"),
     "Crypto.Signature.pss": ("rsa-sign", "Crypto.Signature.pss"),
     "Crypto.Cipher.PKCS1_OAEP": ("rsa-encrypt", "Crypto.Cipher.PKCS1_OAEP"),
     "Crypto.Cipher.PKCS1_v1_5": ("rsa-encrypt", "Crypto.Cipher.PKCS1_v1_5"),
     "Cryptodome.PublicKey.RSA": ("rsa-keygen", "Cryptodome.PublicKey.RSA"),
     "Cryptodome.PublicKey.ECC": ("ecc-keygen", "Cryptodome.PublicKey.ECC"),
+    "Cryptodome.PublicKey.DSA": ("dsa-keygen", "Cryptodome.PublicKey.DSA"),
     "Cryptodome.Signature.pkcs1_15": ("rsa-sign", "Cryptodome.Signature.pkcs1_15"),
     "Cryptodome.Signature.pss": ("rsa-sign", "Cryptodome.Signature.pss"),
     "Cryptodome.Cipher.PKCS1_OAEP": ("rsa-encrypt", "Cryptodome.Cipher.PKCS1_OAEP"),
@@ -29,16 +33,19 @@ _ATTR_CALL_RULES = {
     ("cryptography.hazmat.primitives.asymmetric.ed448.Ed448PrivateKey", "generate"): "ecc-keygen",
     ("cryptography.hazmat.primitives.asymmetric.x25519.X25519PrivateKey", "generate"): "kex-ecdh",
     ("cryptography.hazmat.primitives.asymmetric.x448.X448PrivateKey", "generate"): "kex-ecdh",
+    ("cryptography.hazmat.primitives.asymmetric.x448.X448PrivateKey", "from_private_bytes"): "kex-ecdh",
     ("cryptography.hazmat.primitives.asymmetric.padding", "OAEP"): "rsa-encrypt",
     ("cryptography.hazmat.primitives.asymmetric.padding", "PSS"): "rsa-sign",
     ("Crypto.PublicKey.RSA", "generate"): "rsa-keygen",
     ("Crypto.PublicKey.ECC", "generate"): "ecc-keygen",
+    ("Crypto.PublicKey.DSA", "generate"): "dsa-keygen",
     ("Crypto.Signature.pkcs1_15", "new"): "rsa-sign",
     ("Crypto.Signature.pss", "new"): "rsa-sign",
     ("Crypto.Cipher.PKCS1_OAEP", "new"): "rsa-encrypt",
     ("Crypto.Cipher.PKCS1_v1_5", "new"): "rsa-encrypt",
     ("Cryptodome.PublicKey.RSA", "generate"): "rsa-keygen",
     ("Cryptodome.PublicKey.ECC", "generate"): "ecc-keygen",
+    ("Cryptodome.PublicKey.DSA", "generate"): "dsa-keygen",
     ("Cryptodome.Signature.pkcs1_15", "new"): "rsa-sign",
     ("Cryptodome.Signature.pss", "new"): "rsa-sign",
     ("Cryptodome.Cipher.PKCS1_OAEP", "new"): "rsa-encrypt",
@@ -62,20 +69,31 @@ def _resolve_dotted(node):
     return None
 
 
-def _collect_string_only_lines(tree):
-    string_lines = set()
-    code_lines = set()
+_TRIVIA_TOKENS = frozenset({
+    tokenize.NL, tokenize.NEWLINE, tokenize.INDENT, tokenize.DEDENT,
+    tokenize.COMMENT, tokenize.ENDMARKER,
+})
+
+
+def _collect_string_only_lines(tree, source):
+    """Return the lines that hold nothing but docstring or multiline string text."""
+    standalone = set()
     for node in ast.walk(tree):
         if isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant) and isinstance(node.value.value, str):
-            start = getattr(node.value, "lineno", None)
-            end = getattr(node.value, "end_lineno", start)
-            if start is not None and end is not None:
-                for ln in range(start, end + 1):
-                    string_lines.add(ln)
-        elif isinstance(node, ast.stmt) and not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-            ln = getattr(node, "lineno", None)
-            if ln is not None:
-                code_lines.add(ln)
+            standalone.add((node.value.lineno, node.value.col_offset))
+
+    string_lines = set()
+    code_lines = set()
+    for tok in tokenize.generate_tokens(io.StringIO(source, newline=None).readline):
+        if tok.type in _TRIVIA_TOKENS or tok.string in ("", ";"):
+            continue
+        (start, col), (end, _) = tok.start, tok.end
+        # Before Python 3.12 an f-string is one STRING token and may hold real code.
+        is_text = tok.type == tokenize.STRING and "f" not in re.match(r"[A-Za-z]*", tok.string).group().lower()
+        if is_text and (start != end or (start, col) in standalone):
+            string_lines.update(range(start, end + 1))
+        else:
+            code_lines.update({start, end})
     return string_lines - code_lines
 
 
@@ -105,7 +123,7 @@ def _record_scope_imports(stmts, aliases, hits, edges, seen_hits, seen_edges):
                     if edge not in seen_edges:
                         seen_edges.add(edge)
                         edges.append(edge)
-        elif isinstance(node, ast.ImportFrom) and node.module:
+        elif isinstance(node, ast.ImportFrom) and node.module and not node.level:
             for alias in node.names:
                 if alias.name == "*":
                     continue
@@ -475,8 +493,8 @@ def analyze_python_with_config(source):
         seen_edges = set()
         line_sources = {}
         _walk_scope(list(tree.body), {}, hits, edges, seen_hits, seen_edges, {}, line_sources)
-        string_lines = _collect_string_only_lines(tree)
-    except (SyntaxError, RecursionError, ValueError, MemoryError):
+        string_lines = _collect_string_only_lines(tree, source)
+    except (SyntaxError, RecursionError, ValueError, MemoryError, tokenize.TokenError):
         return False, set(), [], [], {}
 
     hits.sort(key=lambda item: (item[1], item[0]))

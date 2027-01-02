@@ -64,12 +64,16 @@ def _validate_url(url):
         raise ManifestError(f"url must not contain whitespace or control characters (got {url!r})")
     if "\\" in url:
         raise ManifestError(f"url must not contain backslashes (got {url!r})")
-    parts = urlsplit(url)
+    try:
+        parts = urlsplit(url)
+        _ = parts.port  # raises ValueError for a non-numeric or out-of-range port
+    except ValueError as exc:
+        raise ManifestError(f"url is malformed (got {url!r})") from exc
     if parts.scheme != "https":
         raise ManifestError(f"url must use https:// (got {url!r})")
     if not parts.hostname:
         raise ManifestError(f"url must name a host (got {url!r})")
-    if parts.username or parts.password:
+    if parts.username is not None or parts.password is not None:
         raise ManifestError(f"url must not embed credentials (got {url!r})")
     return url
 
@@ -139,7 +143,7 @@ def _clone_pinned(clones_dir, name, url, commit):
         os.makedirs(os.path.join(git_dir, "refs"), exist_ok=True)
         # A failed rev-parse is not fatal: fall through and fetch the pinned commit.
         head, _ = _git(["git", "-C", dest, "rev-parse", "HEAD"])
-        if head and head.strip() == commit:
+        if head and head.strip().lower() == commit.lower():
             return dest, None
         # A reused cache dir can point at another remote; repoint it at the pinned url.
         current, _ = _git(["git", "-C", dest, "remote", "get-url", "origin"])

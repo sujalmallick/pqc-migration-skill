@@ -188,15 +188,23 @@ def install_for_agent(agent, dest_root, use_global, dry_run, force):
                 copy_file(sf, dst, dry_run, force, target_real)
             return 0
         src_dir = spec["src"]
+        if _is_reparse_point(src_dir):
+            raise ValueError(f"refusing symlink source directory: {src_dir}")
         if not os.path.isdir(src_dir):
             print(f"error: missing source commands dir {src_dir}", file=sys.stderr)
             return 2
+        files_to_copy = []
         for fn in sorted(os.listdir(src_dir)):
+            if fn.endswith(".pyc") or fn in (".DS_Store", "Thumbs.db"):
+                continue
             sf = os.path.join(src_dir, fn)
             if _is_reparse_point(sf):
                 raise ValueError(f"refusing symlink source file: {sf}")
             if os.path.isfile(sf):
-                copy_file(sf, os.path.join(target_dir, fn), dry_run, force, target_real)
+                files_to_copy.append((sf, os.path.join(target_dir, fn)))
+
+        for sf, dst in files_to_copy:
+            copy_file(sf, dst, dry_run, force, target_real)
         return 0
     except (ValueError, OSError) as exc:
         print(f"error: {exc}", file=sys.stderr)

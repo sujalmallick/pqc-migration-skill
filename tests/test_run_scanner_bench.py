@@ -77,6 +77,11 @@ class TestManifestValidation(unittest.TestCase):
             "ssh://git@github.com/x/y.git",
             "https://user:pw@github.com/x/y.git",
             "https://user@github.com/x/y.git",
+            "https://@github.com/a/b.git",
+            "https://:@github.com/a/b.git",
+            "https://github.com:abc/a/b.git",
+            "https://github.com:99999/a/b.git",
+            "https://[::1/a/b.git",
             "https://",
             "https:///path-only",
             "https://:443/path",
@@ -103,6 +108,19 @@ class TestManifestValidation(unittest.TestCase):
         self.assertIsNone(dest)
         self.assertIn("invalid manifest entry", err)
         self.assertFalse(os.path.exists(os.path.join(os.path.dirname(self.clones_dir), "escape")))
+
+
+class TestCachedClone(unittest.TestCase):
+    def test_uppercase_commit_reuses_cached_clone(self):
+        with tempfile.TemporaryDirectory() as clones_dir:
+            os.makedirs(os.path.join(clones_dir, "demo", ".git"))
+            with mock.patch.object(bench, "_git", return_value=(VALID_SHA + "\n", None)) as git:
+                dest, err = bench._clone_pinned(
+                    clones_dir, "demo", "https://github.com/x/y.git", VALID_SHA.upper()
+                )
+            self.assertIsNone(err)
+            self.assertEqual(dest, os.path.join(clones_dir, "demo"))
+            git.assert_called_once()  # only rev-parse: no fetch or checkout
 
 
 class TestGitHelper(unittest.TestCase):
