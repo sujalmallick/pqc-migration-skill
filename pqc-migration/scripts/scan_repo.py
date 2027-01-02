@@ -163,7 +163,7 @@ RULES = [
      "Post-quantum crypto already referenced here.", None),
 ]
 
-PQ_LINE = re.compile(r"ML[_-]?KEM|MLKEM|Kyber|ML[_-]?DSA|SLH[_-]?DSA|\bHQC\b", re.IGNORECASE)
+PQ_LINE = re.compile(r"ML[_-]?KEM|MLKEM|Kyber|\bHQC\b", re.IGNORECASE)
 TLS13_LINE = re.compile(r"TLSv?1[._]3(?![.\d])|TLS13(?![A-Za-z0-9_])|\btls1\.3(?![.\d])", re.IGNORECASE)
 _TLS13_DISABLE_RX = re.compile(r"\b(?:(?:SSL_)?OP_NO_TLSv1_3|no-tlsv13)\b", re.IGNORECASE)
 TLS_LABEL_MAP_LINE = re.compile(r"""\btls\.VersionTLS1[012]\s*:\s*["']TLSv?1""")
@@ -1285,8 +1285,10 @@ def scan(
         is_yaml = fn.endswith((".yaml", ".yml"))
         if "x25519mlkem768" in text_low or "secp256r1mlkem768" in text_low or "mlkem" in text_low:
             code_lines = [_strip_comment_text(ln) for ln in file_lines]
-            pq_check_lines = [_strip_quoted_strings(ln) for ln in code_lines] if is_go else code_lines
-            file_has_pq_default = any("x25519mlkem768" in ln.lower() for ln in pq_check_lines)
+            file_has_pq_default = any(
+                "x25519mlkem768" in ln.lower() for ln in code_lines
+            )
+            pq_check_lines = [_strip_quoted_strings(ln) for ln in code_lines]
         else:
             pq_check_lines = None
             file_has_pq_default = False
@@ -1359,11 +1361,23 @@ def scan(
                         continue
                     if cur_rid in PQ_SUPPRESS:
                         if line_is_pq is None or cur_rid == "tls-groups":
-                            line_is_pq = bool(PQ_LINE.search(line_code))
+                            line_is_pq = bool(
+                                PQ_LINE.search(
+                                    line_code if cur_rid == "tls-groups" else _strip_quoted_strings(line_code)
+                                )
+                            )
                             if cur_rid == "tls-groups" and line_is_pq:
-                                match = re.search(r"\bssl_ecdh_curve\s+([^;#]+)", line_code, re.IGNORECASE)
+                                match = re.search(
+                                    r"\b(?:ssl_ecdh_curve|ssl_conf_command\s+Groups|"
+                                    r"SSLOpenSSLConfCmd\s+Groups|ecdhCurve|ecdh_curves|curves)"
+                                    r"\s*(?:[:=]\s*|\s+)([^;#\]\}]+)",
+                                    line_code,
+                                    re.IGNORECASE,
+                                )
                                 if match:
-                                    first_group = re.split(r"[:,\s]+", match.group(1).strip())[0]
+                                    first_group = re.split(
+                                        r"[:,\s\"']+", match.group(1).strip()
+                                    )[0]
                                     line_is_pq = bool(PQ_LINE.search(first_group))
                             if not line_is_pq and is_yaml and line_code.rstrip().endswith(":") and lineno < len(file_lines):
                                 if code_lines is None:
@@ -1372,7 +1386,10 @@ def scan(
                                     line_is_pq = True
                             if (
                                 not line_is_pq
-                                and (cur_rid != "tls-groups" or is_go)
+                                and (
+                                    cur_rid != "tls-groups"
+                                    or (is_go and _PQ_OPEN_DELIM_RX.search(line_code))
+                                )
                                 and not is_yaml
                                 and file_has_pq_default
                                 and not line_code.rstrip().endswith(";")
@@ -1415,10 +1432,21 @@ def scan(
                         if line_has_tls13:
                             continue
                         if fn.endswith(".go") and _GO_MIN_TLS12.search(line_code):
-                            nxt_block = "\n".join(file_lines[lineno:min(len(file_lines), lineno + 5)])
-                            if "VersionTLS13" in nxt_block or _detect_go_124_plus(root, path, go_124_cache):
+                            nxt_block = "\n".join(
+                                _strip_comment_text(ln)
+                                for ln in file_lines[
+                                    lineno:min(len(file_lines), lineno + 5)
+                                ]
+                            )
+                            if (
+                                "VersionTLS13" in nxt_block
+                                or _detect_go_124_plus(root, path, go_124_cache)
+                            ):
                                 cur_sev = "INFO"
-                                cur_note = "Allows TLS 1.2 fallback; Go 1.24+ still negotiates TLS 1.3 + X25519MLKEM768 by default."
+                                cur_note = (
+                                    "Allows TLS 1.2 fallback; Go 1.24+ still negotiates "
+                                    "TLS 1.3 + X25519MLKEM768 by default."
+                                )
 
                     matched_cert = None
                     if cur_rid == "key-files" and pem_certs:
